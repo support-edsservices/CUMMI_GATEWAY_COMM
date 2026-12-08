@@ -1,0 +1,53 @@
+@import "tailwindcss";
+
+:root {
+  --background: #ffffff;
+  --foreground: #171717;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0a0a0a;
+    --foreground: #ededed;
+  }
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+@layer base {
+  html,
+  body,
+  button,
+  input,
+  select,
+  textarea,
+  table,
+  th,
+  td,
+  span,
+  p,
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: "Calibri", "Carlito", "Segoe UI", Arial, sans-serif !important;
+  }
+}
+
+/* Override any utility font classes (like font-mono or font-sans) so ONLY Calibri is used */
+.font-mono,
+.font-sans,
+.font-serif {
+  font-family: "Calibri", "Carlito", "Segoe UI", Arial, sans-serif !important;
+}

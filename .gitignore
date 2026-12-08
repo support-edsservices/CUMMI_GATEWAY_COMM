@@ -1,0 +1,112 @@
+
+# =====================================
+# PYTHON / FASTAPI BACKEND
+# =====================================
+
+# Virtual environments
+venv/
+.venv/
+env/
+ENV/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Python build files
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Testing and coverage
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+.nox/
+
+# Logs
+*.log
+logs/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# =====================================
+# NEXT.JS / NODE.JS FRONTEND
+# =====================================
+
+# Dependencies
+node_modules/
+
+# Next.js
+.next/
+out/
+
+# Build output
+dist/
+build/
+
+# Cache
+.cache/
+.turbo/
+
+# Environment files
+.env
+.env.*
+!.env.example
+!.env.sample
+
+# =====================================
+# ENVIRONMENT VARIABLES
+# =====================================
+
+# Python environment
+backend/.env
+backend/.env.*
+!backend/.env.example
+
+# Frontend environment
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
+
+# =====================================
+# DATABASE FILES / BACKUPS
+# =====================================
+
+*.mdf
+*.ldf
+*.ndf
+*.bak
+*.trn
+
+# =====================================
+# EDITORS / IDE
+# =====================================
+
+.vscode/
+.idea/
+*.suo
+*.user
+*.swp
+
+# =====================================
+# OPERATING SYSTEM
+# =====================================
+
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# =====================================
+# TEMPORARY FILES
+# =====================================
+
+*.tmp
+*.temp
+*.old
+*.orig
+*.backup
