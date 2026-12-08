@@ -50,13 +50,13 @@ export const SIDEBAR_NAVIGATION: NavItem[] = [
   //   icon: Cpu,
   //   badge: "",
   // },
-  // {
-  //   id: "Utilization",
-  //   label: "All Machines Utilization",
-  //   href: "/utilization",
-  //   icon: Gauge,
-  //   badge: "",
-  // },
+  {
+    id: "Utilization",
+    label: "All Machines Utilization",
+    href: "/utilization",
+    icon: Gauge,
+    badge: "",
+  },
   // {
   //   id: "timeline",
   //   label: "Machine Timeline",

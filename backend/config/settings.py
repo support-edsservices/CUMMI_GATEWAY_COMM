@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 from typing import Literal
 from urllib.parse import urlparse
-
+from datetime import timedelta, timezone
 from fastapi import Request
 
 try:
@@ -163,7 +163,46 @@ def get_cookie_security_params(
 
 
 
-
-
-
 MACHINE_MASTER_TABLE: str = "MACHINE_MASTER"
+
+HISTORY_DB: str = os.getenv("HISTORY_DB", "MACHINE_HISTORY")
+HISTORY_TABLE_PREFIX: str = "S1N{machine_id}"          # table name = S1N + Machine_ID
+HISTORY_TIMESTAMP_COLUMN: str = "Timestamp"
+
+# Live JSON files written by the gateway: one per machine, named from Tag_No
+SOURCE_FOLDER: Path = Path(os.getenv("SOURCE_FOLDER", r"D:\MeterConfig\Backend\data"))
+SOURCE_FILE_TEMPLATE: str = "S1N{tag_no}.json"
+
+# A machine is shown "Offline" when its JSON "status" is not "Online"
+# or the file has not been updated for this many seconds.
+LIVE_REQUIRE_ONLINE_STATUS: bool = True
+LIVE_STALE_AFTER_SECONDS: int = 120
+
+# Parameter name = <prefix>_<suffix>, e.g. prefix "M01" + "ON_STATUS" -> M01_ON_STATUS
+# The same suffixes are used for the JSON keys and for the history table columns.
+MACHINE_FIELDS: dict[str, str] = {
+    "on_status": "ON_STATUS",     # 1 = machine powered ON, 0 = OFF
+    "run_status": "RUN_STATUS",   # 1 = machine RUNNING (cutting), 0 = not running
+    "on_time": "ON_TIME",         # how long the machine has been ON today
+    "run_time": "RUN_TIME",       # how long it has actually RUN today
+    "on_count": "ON_COUNT",
+    "run_count": "RUN_COUNT",
+}
+
+# Value that means "active" for ON_STATUS and RUN_STATUS
+#   ON=1, RUN=1 -> Running | ON=1, RUN=0 -> Idle (on, not running) | ON=0 -> Stopped
+STATUS_ACTIVE_VALUE: int = 1
+
+# What ONE unit of ON_TIME / RUN_TIME is worth in seconds
+#   1 -> the tag is in seconds, 60 -> minutes, 3600 -> hours
+TIME_VALUE_IN_SECONDS: float = 1.0
+
+# History / reports
+HISTORY_SAMPLE_SECONDS: int = 20        # must match LOG_INTERVAL_SECONDS of the datalogging service
+HISTORY_MAX_RANGE_DAYS: int = 31
+HISTORY_MAX_PAGE_SIZE: int = 500
+TARGET_HOURS_PER_DAY: float = 24.0      # used for availability % and the Target line on the live page
+
+# Timestamps in the history tables are stored in IST (same as datalogging)
+TIMEZONE_OFFSET_MINUTES: int = 330
+LOCAL_TZ = timezone(timedelta(minutes=TIMEZONE_OFFSET_MINUTES))

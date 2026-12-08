@@ -1,5 +1,5 @@
 export const BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:8001";
+  process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
 /**
  * Resolves the backend API URL for both HTTP (local/LAN) and HTTPS (production).
