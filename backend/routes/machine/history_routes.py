@@ -379,20 +379,23 @@ def _report_row(uptime_s: float, run_s: float, window_min: float) -> dict[str, A
     """Minutes plus each value as a percentage of the shift's total time (window_min)."""
     up = (uptime_s or 0.0) / 60.0
     run = (run_s or 0.0) / 60.0
-    idle = max(up - run, 0.0)
+    idle = max(window_min - run, 0.0)  # Total non-running time in the shift
 
     def pct(minutes: float) -> float:
         return round(min(100.0, minutes / window_min * 100.0), 1) if window_min > 0 else 0.0
+
+    up_pct = pct(up)
+    run_pct = pct(run)
+    idle_pct = round(max(100.0 - run_pct, 0.0), 1) if window_min > 0 else 0.0
 
     return {
         "uptime_min": seconds_to_minutes(uptime_s),
         "runtime_min": seconds_to_minutes(run_s),
         "idle_min": round(idle, 1),
-        "uptime_pct": pct(up),
-        "run_pct": pct(run),
-        "idle_pct": pct(idle),
+        "uptime_pct": up_pct,
+        "run_pct": run_pct,
+        "idle_pct": idle_pct,
     }
-
 
 def _shift_context(shift_type: int, first_day: date) -> tuple[float, list[dict[str, Any]]]:
     """(scheduled minutes per day for the shift, list of configured shifts for the dropdown)."""
