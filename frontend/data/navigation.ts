@@ -43,13 +43,13 @@ export const SIDEBAR_NAVIGATION: NavItem[] = [
     icon: LayoutDashboard,
     badge: "",
   },
-  // {
-  //   id: "all-telemetry",
-  //   label: "All Machines Overview",
-  //   href: "/machines",
-  //   icon: Cpu,
-  //   badge: "",
-  // },
+  {
+    id: "all-telemetry",
+    label: "All Machines Overview",
+    href: "/machines",
+    icon: Cpu,
+    badge: "",
+  },
   {
     id: "reports",
     label: "Reports",
