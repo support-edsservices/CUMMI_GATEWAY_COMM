@@ -57,13 +57,13 @@ export const SIDEBAR_NAVIGATION: NavItem[] = [
     icon: Gauge,
     badge: "",
   },
-  // {
-  //   id: "timeline",
-  //   label: "Machine Timeline",
-  //   href: "/timeline",
-  //   icon: GanttChart,
-  //   badge: "",
-  // },
+  {
+    id: "timeline",
+    label: "Machine Timeline",
+    href: "/timeline",
+    icon: GanttChart,
+    badge: "",
+  },
   // {
   //   id: "active-alarms",
   //   label: "Active Alarms",

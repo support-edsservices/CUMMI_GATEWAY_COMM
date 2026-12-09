@@ -1,561 +1,564 @@
 "use client";
 
-import React, { useState, useMemo, useRef, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   Layers,
-  Cpu,
-  Calendar,
-  Clock,
+  Search,
   RefreshCw,
   Download,
-  Filter,
-  Search,
-  ChevronLeft,
-  ChevronRight,
   ZoomIn,
   ZoomOut,
   RotateCcw,
+  AlertTriangle,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from "lucide-react";
 import { useTheme } from "@/context/ThemeContext";
-import { STATUS_COLORS as FLEET_STATUS_COLORS } from "@/utils/statusStyles";
+import { useAuth } from "@/context/AuthContext";
+import { BASE_URL } from "@/ENUM";
+import { formatDuration } from "@/utils/machineFormat";
 
-type ShiftOption = "Shift 1" | "Shift 2" | "Shift 3" | "DayOverall" | "General Shift";
-type MachineStatusType = "Running" | "Idle" | "Stopped";
+type MachineState = "Running" | "Idle" | "Stopped" | "Disconnected";
 
-interface StatusSegment {
-  startMin: number; // minutes from 06:00 AM (0 to 1440)
-  endMin: number;
-  status: MachineStatusType;
-  program?: string;
-  alarmCode?: string;
+interface MachineOption {
+  machine_id: number;
+  tag_no: number | null;
+  name: string;
+  prefix: string;
 }
 
-interface MachineRow {
-  id: string;
-  model: string;
-  segments: StatusSegment[];
+interface ShiftWindow {
+  shift_type: number;
+  name: string;
+  start_dt: string; // YYYY-MM-DDTHH:MM
+  end_dt: string;   // YYYY-MM-DDTHH:MM
 }
 
-const STATUS_COLORS: Record<MachineStatusType, string> = {
-  Running: FLEET_STATUS_COLORS.Running, // Bright Neon Green
-  Idle: FLEET_STATUS_COLORS.Idle, // Bright Golden Yellow
-  Stopped: FLEET_STATUS_COLORS.Stopped, // Bright Crimson Red
+interface TimelineSegment {
+  state: MachineState;
+  start: string;
+  end: string;
+  duration_s: number;
+}
+
+interface MachineTimeline {
+  machine_id: number;
+  name: string;
+  prefix: string;
+  error?: string;
+  segments: TimelineSegment[];
+  summary_s: Record<MachineState, number>;
+}
+
+const STATE_CONFIG: Record<
+  MachineState,
+  { label: string; color: string; bgBadge: string; textBadge: string }
+> = {
+  Running: {
+    label: "Running",
+    color: "#10b981",
+    bgBadge: "rgba(16, 185, 129, 0.15)",
+    textBadge: "#34d399",
+  },
+  Idle: {
+    label: "Idle",
+    color: "#f59e0b",
+    bgBadge: "rgba(245, 158, 11, 0.15)",
+    textBadge: "#fbbf24",
+  },
+  Stopped: {
+    label: "Stopped",
+    color: "#ef4444",
+    bgBadge: "rgba(239, 68, 68, 0.15)",
+    textBadge: "#f87171",
+  },
+  Disconnected: {
+    label: "Disconnected",
+    color: "#475569",
+    bgBadge: "rgba(71, 85, 105, 0.25)",
+    textBadge: "#94a3b8",
+  },
 };
 
-const HAAS_MACHINES: { id: string; model: string }[] = [
-  { id: "HAAS-VF2SS-01", model: "VF-2SS" },
-  { id: "HAAS-VF2SS-02", model: "VF-2SS" },
-  { id: "HAAS-VF4SS-01", model: "VF-4SS" },
-  { id: "HAAS-VF4SS-02", model: "VF-4SS" },
-  { id: "HAAS-UMC750-01", model: "UMC-750" },
-  { id: "HAAS-UMC750-02", model: "UMC-750" },
-  { id: "HAAS-UMC1000-01", model: "UMC-1000" },
-  { id: "HAAS-ST20Y-01", model: "ST-20Y" },
-  { id: "HAAS-ST30-01", model: "ST-30" },
-  { id: "HAAS-EC400-01", model: "EC-400" },
-  { id: "HAAS-DT2-01", model: "DT-2" },
-  { id: "HAAS-VF6SS-01", model: "VF-6SS" },
-];
+const ALL_STATES: MachineState[] = ["Running", "Idle", "Stopped", "Disconnected"];
 
-function generateDummySegments(seedStr: string): StatusSegment[] {
-  let seed = seedStr.split("").reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
-  const rand = () => {
-    seed = (seed * 9301 + 49297) % 233280;
-    return seed / 233280;
+const API = `${BASE_URL}/api/machine-timeline`;
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
+const toLocalInputStr = (d: Date) =>
+  `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(
+    d.getHours()
+  )}:${pad2(d.getMinutes())}`;
+
+const parseTs = (str: string) => new Date(str.replace(" ", "T")).getTime();
+
+const formatAxisTick = (ms: number) => {
+  const d = new Date(ms);
+  return {
+    time: `${pad2(d.getHours())}:${pad2(d.getMinutes())}`,
+    date: `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}`,
   };
+};
 
-  const segments: StatusSegment[] = [];
-  let cursor = 0;
-  const totalMinutes = 1440;
+const formatFullStamp = (ms: number) => {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(
+    d.getHours()
+  )}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+};
 
-  while (cursor < totalMinutes) {
-    // Scheduled break / shift handover mapped to Stopped
-    if (cursor >= 665 && cursor < 735) {
-      segments.push({
-        startMin: cursor,
-        endMin: 735,
-        status: "Stopped",
-        program: "O00000 (SHIFT_BREAK)",
-      });
-      cursor = 735;
-      continue;
-    }
+export default function MachineTimelinePage() {
+  const { fonts, colors } = useTheme();
+  const { accessToken } = useAuth();
 
-    const r = rand();
-    let status: MachineStatusType = "Running";
-    let duration = Math.floor(8 + rand() * 35);
+  // Machines & selection
+  const [machines, setMachines] = useState<MachineOption[]>([]);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [multiSelect, setMultiSelect] = useState<boolean>(true);
+  const [machineSearch, setMachineSearch] = useState<string>("");
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(true);
 
-    if (r < 0.56) {
-      status = "Running";
-      duration = Math.floor(15 + rand() * 60);
-    } else if (r < 0.84) {
-      status = "Idle";
-      duration = Math.floor(8 + rand() * 45);
-    } else {
-      status = "Stopped";
-      duration = Math.floor(6 + rand() * 35);
-    }
-
-    let end = Math.min(totalMinutes, cursor + duration);
-    if (cursor < 675 && end > 675) {
-      end = 675;
-    }
-
-    segments.push({
-      startMin: cursor,
-      endMin: end,
-      status,
-      program: `O0${1000 + Math.floor(rand() * 8999)}`,
-      alarmCode:
-        status === "Stopped" && rand() > 0.45
-          ? `HAAS AL-${101 + Math.floor(rand() * 890)}`
-          : undefined,
-    });
-
-    cursor = end;
-  }
-
-  return segments;
-}
-
-function formatOffsetTime(
-  baseDateStr: string,
-  baseTimeStr: string,
-  offsetMinutes: number,
-  includeSeconds = false
-): { time: string; dateShort: string; full: string } {
-  const [y, m, d] = baseDateStr.split("-").map(Number);
-  const [hh, mm] = baseTimeStr.split(":").map(Number);
-  const dt = new Date(y || 2026, (m || 10) - 1, d || 23, hh || 6, mm || 0, 0);
-  dt.setMinutes(dt.getMinutes() + Math.round(offsetMinutes));
-
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const time = includeSeconds
-    ? `${pad(dt.getHours())}:${pad(dt.getMinutes())}:${pad(dt.getSeconds())}`
-    : `${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
-  const dateShort = `${pad(dt.getDate())}/${pad(dt.getMonth() + 1)}`;
-  const full = `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(
-    dt.getDate()
-  )} ${pad(dt.getHours())}:${pad(dt.getMinutes())}:${pad(dt.getSeconds())}`;
-
-  return { time, dateShort, full };
-}
-
-export default function MachineStatusLineGraphPage() {
-  const { fonts, colors, mode } = useTheme();
-
-  // Top Filter States
-  const [activeShift, setActiveShift] = useState<ShiftOption>("DayOverall");
-  const [fromDate, setFromDate] = useState("2026-10-23");
-  const [fromTime, setFromTime] = useState("06:00");
-  const [toDate, setToDate] = useState("2026-10-24");
-  const [toTime, setToTime] = useState("06:00");
-
-  // Sidebar States
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [multiSelectMode, setMultiSelectMode] = useState(true);
-  const [selectedIds, setSelectedIds] = useState<string[]>(() =>
-    HAAS_MACHINES.slice(0, 7).map((m) => m.id)
-  );
-
-  // Zoom & Pan Viewport State (in minutes from 0 to 1440)
-  const TOTAL_MINUTES = 1440;
-  const [viewStart, setViewStart] = useState<number>(0);
-  const [viewEnd, setViewEnd] = useState<number>(TOTAL_MINUTES);
-  const [isDragging, setIsDragging] = useState(false);
-  const dragStartX = useRef<number>(0);
-  const dragStartView = useRef<{ start: number; end: number }>({
-    start: 0,
-    end: TOTAL_MINUTES,
+  // Shifts & Date/Time range
+  const [shiftWindows, setShiftWindows] = useState<ShiftWindow[]>([]);
+  const [activeShiftType, setActiveShiftType] = useState<number | null>(1);
+  const [fromDt, setFromDt] = useState<string>(() => {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    return toLocalInputStr(d);
+  });
+  const [toDt, setToDt] = useState<string>(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    d.setHours(0, 0, 0, 0);
+    return toLocalInputStr(d);
   });
 
-  // Hover Tooltip State
-  const [hoveredInfo, setHoveredInfo] = useState<{
-    machineId: string;
-    model: string;
-    segment: StatusSegment;
+  // Timeline API data
+  const [timelines, setTimelines] = useState<MachineTimeline[]>([]);
+  const [fullStartMs, setFullStartMs] = useState<number>(() => parseTs(fromDt));
+  const [fullEndMs, setFullEndMs] = useState<number>(() => parseTs(toDt));
+  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Zoom & Pan state [viewStartMs, viewEndMs]
+  const [viewRange, setViewRange] = useState<[number, number]>([
+    parseTs(fromDt),
+    parseTs(toDt),
+  ]);
+  const isDraggingRef = useRef(false);
+  const dragStartXRef = useRef(0);
+  const dragStartRangeRef = useRef<[number, number]>([0, 0]);
+  const trackContainerRef = useRef<HTMLDivElement | null>(null);
+
+  // Tooltip state
+  const [hoverInfo, setHoverInfo] = useState<{
+    machineName: string;
+    segment: TimelineSegment;
     x: number;
     y: number;
   } | null>(null);
 
-  const chartAreaRef = useRef<HTMLDivElement | null>(null);
+  const authHeaders = useCallback((): HeadersInit => {
+    const token =
+      accessToken ||
+      (typeof window !== "undefined" ? localStorage.getItem("access_token") : null);
+    return {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    };
+  }, [accessToken]);
 
-  // Build All HAAS Machines Dataset
-  const allMachines: MachineRow[] = useMemo(() => {
-    return HAAS_MACHINES.map((m) => ({
-      id: m.id,
-      model: m.model,
-      segments: generateDummySegments(`${m.id}-${fromDate}-${activeShift}`),
-    }));
-  }, [fromDate, activeShift]);
+  // Initial load: Machines + Shift windows for today
+  useEffect(() => {
+    const init = async () => {
+      try {
+        const today = new Date().toLocaleDateString("en-CA");
+        const [mRes, sRes] = await Promise.all([
+          fetch(`${API}/machines`, { headers: authHeaders(), credentials: "include" }),
+          fetch(`${API}/shift-windows?date=${today}`, {
+            headers: authHeaders(),
+            credentials: "include",
+          }),
+        ]);
+        const mData = await mRes.json();
+        const list: MachineOption[] = mData.machines || [];
+        setMachines(list);
+        setSelectedIds(list.slice(0, 5).map((m) => m.machine_id));
 
-  const handleShiftChange = (shift: ShiftOption) => {
-    setActiveShift(shift);
-    if (shift === "Shift 1") {
-      setFromTime("06:00");
-      setToDate(fromDate);
-      setToTime("14:30");
-    } else if (shift === "Shift 2") {
-      setFromTime("14:30");
-      setToDate(fromDate);
-      setToTime("23:00");
-    } else if (shift === "Shift 3") {
-      setFromTime("23:00");
-      setToDate("2026-10-24");
-      setToTime("06:00");
-    } else if (shift === "General Shift") {
-      setFromTime("08:30");
-      setToDate(fromDate);
-      setToTime("17:00");
-    } else {
-      setFromTime("06:00");
-      setToDate("2026-10-24");
-      setToTime("06:00");
+        if (sRes.ok) {
+          const sData = await sRes.json();
+          const shifts: ShiftWindow[] = sData.shifts || [];
+          setShiftWindows(shifts);
+          const dayOverall = shifts.find((s) => s.shift_type === 1) || shifts[0];
+          if (dayOverall) {
+            setActiveShiftType(dayOverall.shift_type);
+            setFromDt(dayOverall.start_dt);
+            setToDt(dayOverall.end_dt);
+          }
+        }
+      } catch (e) {
+        setErrorMsg(e instanceof Error ? e.message : "Failed to initialize timeline.");
+      }
+    };
+    init();
+  }, [authHeaders]);
+
+  // Fetch timeline segments from /api/machine-timeline/segments
+  const fetchTimeline = useCallback(
+    async (idsToFetch?: number[], customStart?: string, customEnd?: string) => {
+      const targetIds = idsToFetch ?? selectedIds;
+      const startStr = customStart ?? fromDt;
+      const endStr = customEnd ?? toDt;
+
+      if (targetIds.length === 0) {
+        setTimelines([]);
+        return;
+      }
+
+      setIsLoading(true);
+      setErrorMsg(null);
+      try {
+        const res = await fetch(`${API}/segments`, {
+          method: "POST",
+          headers: authHeaders(),
+          credentials: "include",
+          body: JSON.stringify({
+            machine_ids: targetIds,
+            start_dt: startStr,
+            end_dt: endStr,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.detail || "Failed to fetch timeline data.");
+        }
+        const sMs = parseTs(data.start_dt);
+        const eMs = parseTs(data.end_dt);
+        setFullStartMs(sMs);
+        setFullEndMs(eMs);
+        setViewRange([sMs, eMs]);
+        setTimelines(data.machines || []);
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : "Error loading timeline.");
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [selectedIds, fromDt, toDt, authHeaders]
+  );
+
+  // Trigger initial fetch once default machines are selected
+  const didInitialFetch = useRef(false);
+  useEffect(() => {
+    if (!didInitialFetch.current && selectedIds.length > 0) {
+      didInitialFetch.current = true;
+      fetchTimeline(selectedIds, fromDt, toDt);
     }
+  }, [selectedIds, fromDt, toDt, fetchTimeline]);
+
+  // Shift tab click handler
+  const handleSelectShift = async (shift: ShiftWindow) => {
+    setActiveShiftType(shift.shift_type);
+    const baseDate = fromDt ? fromDt.slice(0, 10) : new Date().toLocaleDateString("en-CA");
+    try {
+      const res = await fetch(`${API}/shift-windows?date=${baseDate}`, {
+        headers: authHeaders(),
+        credentials: "include",
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const found = (data.shifts || []).find(
+          (s: ShiftWindow) => s.shift_type === shift.shift_type
+        );
+        if (found) {
+          setFromDt(found.start_dt);
+          setToDt(found.end_dt);
+          fetchTimeline(selectedIds, found.start_dt, found.end_dt);
+          return;
+        }
+      }
+    } catch {
+      // fallback to cached shift times
+    }
+    setFromDt(shift.start_dt);
+    setToDt(shift.end_dt);
+    fetchTimeline(selectedIds, shift.start_dt, shift.end_dt);
   };
 
-  const filteredSidebarMachines = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return allMachines;
-    return allMachines.filter(
-      (m) =>
-        m.id.toLowerCase().includes(q) || m.model.toLowerCase().includes(q)
-    );
-  }, [allMachines, searchQuery]);
-
-  const activeMachines = useMemo(() => {
-    return allMachines.filter((m) => selectedIds.includes(m.id));
-  }, [allMachines, selectedIds]);
-
-  const toggleMachine = (id: string) => {
-    if (!multiSelectMode) {
+  // Machine selection helpers
+  const toggleMachine = (id: number) => {
+    if (!multiSelect) {
       setSelectedIds([id]);
+      fetchTimeline([id]);
       return;
     }
     setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
     );
   };
 
-  const handleSelectAll = () => {
-    setSelectedIds(allMachines.map((m) => m.id));
-  };
+  const filteredMachines = useMemo(() => {
+    const q = machineSearch.trim().toLowerCase();
+    if (!q) return machines;
+    return machines.filter(
+      (m) =>
+        m.name.toLowerCase().includes(q) ||
+        m.prefix.toLowerCase().includes(q) ||
+        String(m.machine_id).includes(q)
+    );
+  }, [machines, machineSearch]);
 
-  const handleResetSelection = () => {
-    setSelectedIds([]);
-  };
+  // Zoom & Pan math
+  const fullSpanMs = Math.max(fullEndMs - fullStartMs, 60_000);
+  const [viewStartMs, viewEndMs] = viewRange;
+  const viewSpanMs = Math.max(viewEndMs - viewStartMs, 60_000);
+  const zoomPercent = Math.round((fullSpanMs / viewSpanMs) * 100);
 
-  // Zoom & Pan Calculations
-  const viewSpan = Math.max(15, viewEnd - viewStart);
-  const zoomPct = Math.round((TOTAL_MINUTES / viewSpan) * 100);
-
-  const clampViewport = useCallback((start: number, end: number) => {
-    const span = Math.max(15, Math.min(TOTAL_MINUTES, end - start));
-    let s = Math.max(0, start);
-    let e = s + span;
-    if (e > TOTAL_MINUTES) {
-      e = TOTAL_MINUTES;
-      s = Math.max(0, e - span);
-    }
-    setViewStart(s);
-    setViewEnd(e);
-  }, []);
+  const clampRange = useCallback(
+    (start: number, end: number): [number, number] => {
+      const minSpan = 60_000; // 1 minute minimum zoom
+      const span = Math.min(Math.max(end - start, minSpan), fullSpanMs);
+      let s = start;
+      let e = s + span;
+      if (s < fullStartMs) {
+        s = fullStartMs;
+        e = s + span;
+      }
+      if (e > fullEndMs) {
+        e = fullEndMs;
+        s = Math.max(fullStartMs, e - span);
+      }
+      return [s, e];
+    },
+    [fullStartMs, fullEndMs, fullSpanMs]
+  );
 
   const applyZoomFactor = (factor: number, centerRatio = 0.5) => {
-    const center = viewStart + viewSpan * centerRatio;
-    const nextSpan = Math.max(15, Math.min(TOTAL_MINUTES, viewSpan * factor));
-    const nextStart = center - nextSpan * centerRatio;
-    clampViewport(nextStart, nextStart + nextSpan);
+    const centerMs = viewStartMs + viewSpanMs * centerRatio;
+    const newSpan = viewSpanMs * factor;
+    const newStart = centerMs - newSpan * centerRatio;
+    setViewRange(clampRange(newStart, newStart + newSpan));
   };
 
-  const resetZoom = () => {
-    setViewStart(0);
-    setViewEnd(TOTAL_MINUTES);
+  const applyWindowPreset = (hours: number) => {
+    const presetMs = hours * 3600 * 1000;
+    const centerMs = viewStartMs + viewSpanMs * 0.5;
+    const newStart = centerMs - presetMs * 0.5;
+    setViewRange(clampRange(newStart, newStart + presetMs));
   };
 
-  useEffect(() => {
-    const el = chartAreaRef.current;
-    if (!el) return;
+  const resetZoom = () => setViewRange([fullStartMs, fullEndMs]);
 
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      const rect = el.getBoundingClientRect();
-      const ratio = Math.max(
-        0,
-        Math.min(1, (e.clientX - rect.left) / rect.width)
-      );
-      const factor = e.deltaY < 0 ? 0.8 : 1.25;
-      applyZoomFactor(factor, ratio);
-    };
-
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  });
+  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ratio = Math.min(Math.max((e.clientX - rect.left) / rect.width, 0), 1);
+    const factor = e.deltaY < 0 ? 0.75 : 1.33;
+    applyZoomFactor(factor, ratio);
+  };
 
   const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
-    setIsDragging(true);
-    dragStartX.current = e.clientX;
-    dragStartView.current = { start: viewStart, end: viewEnd };
+    isDraggingRef.current = true;
+    dragStartXRef.current = e.clientX;
+    dragStartRangeRef.current = [viewStartMs, viewEndMs];
   };
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!isDragging || !chartAreaRef.current) return;
-    const rect = chartAreaRef.current.getBoundingClientRect();
-    const deltaPx = e.clientX - dragStartX.current;
-    const deltaMinutes = (deltaPx / rect.width) * viewSpan;
-    clampViewport(
-      dragStartView.current.start - deltaMinutes,
-      dragStartView.current.end - deltaMinutes
-    );
+    if (!isDraggingRef.current || !trackContainerRef.current) return;
+    const width = trackContainerRef.current.getBoundingClientRect().width || 1;
+    const dx = e.clientX - dragStartXRef.current;
+    const shiftMs = -(dx / width) * viewSpanMs;
+    const [origS, origE] = dragStartRangeRef.current;
+    setViewRange(clampRange(origS + shiftMs, origE + shiftMs));
   };
 
-  const handleMouseUp = () => {
-    setIsDragging(false);
+  const stopDragging = () => {
+    isDraggingRef.current = false;
   };
 
-  const xAxisTicks = useMemo(() => {
-    let step = 120;
-    if (viewSpan <= 90) step = 10;
-    else if (viewSpan <= 180) step = 15;
-    else if (viewSpan <= 360) step = 30;
-    else if (viewSpan <= 720) step = 60;
-
-    const firstTick =
-      step === 120
-        ? Math.ceil((viewStart - 90) / 120) * 120 + 90
-        : Math.ceil(viewStart / step) * step;
-
-    const ticks: number[] = [];
-    for (let t = firstTick; t <= viewEnd; t += step) {
-      if (t >= viewStart && t <= viewEnd) {
-        ticks.push(t);
-      }
+  // X-Axis ticks (9 evenly spaced timestamps)
+  const axisTicks = useMemo(() => {
+    const count = 9;
+    const ticks: { posPct: number; time: string; date: string }[] = [];
+    for (let i = 0; i <= count; i++) {
+      const ratio = i / count;
+      const ms = viewStartMs + viewSpanMs * ratio;
+      const formatted = formatAxisTick(ms);
+      ticks.push({ posPct: ratio * 100, ...formatted });
     }
     return ticks;
-  }, [viewStart, viewEnd, viewSpan]);
+  }, [viewStartMs, viewSpanMs]);
 
-  const handleExportCSV = () => {
-    const rows = [
-      [
-        "Machine ID",
-        "HAAS Model",
-        "Controller",
-        "Status",
-        "Start Time",
-        "End Time",
-        "Duration (min)",
-      ],
+  // Export CSV
+  const handleExport = () => {
+    if (timelines.length === 0) return;
+    const headers = [
+      "Machine ID",
+      "Machine Name",
+      "Status",
+      "Start Time",
+      "End Time",
+      "Duration (s)",
     ];
-    activeMachines.forEach((m) => {
-      m.segments.forEach((seg) => {
-        const s = formatOffsetTime(fromDate, fromTime, seg.startMin, true).full;
-        const e = formatOffsetTime(fromDate, fromTime, seg.endMin, true).full;
-        rows.push([
-          m.id,
-          m.model,
-          "HAAS",
-          seg.status,
-          s,
-          e,
-          String(seg.endMin - seg.startMin),
-        ]);
-      });
-    });
-
-    const csv = rows.map((r) => r.join(",")).join("\n");
+    const rows: string[] = [];
+    for (const m of timelines) {
+      for (const seg of m.segments) {
+        rows.push(
+          [
+            m.machine_id,
+            `"${m.name.replace(/"/g, '""')}"`,
+            seg.state,
+            seg.start,
+            seg.end,
+            seg.duration_s,
+          ].join(",")
+        );
+      }
+    }
+    const csv = [headers.join(","), ...rows].join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `haas_status_timeline_${fromDate}.csv`;
+    a.download = `machine-status-timeline_${fromDt.replace(/[:T]/g, "-")}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
 
-  const fullStartLabel = formatOffsetTime(fromDate, fromTime, 0, true).full;
-  const fullEndLabel = formatOffsetTime(
-    fromDate,
-    fromTime,
-    TOTAL_MINUTES,
-    true
-  ).full;
-  const zoomStartLabel = formatOffsetTime(
-    fromDate,
-    fromTime,
-    viewStart,
-    true
-  ).full;
-  const zoomEndLabel = formatOffsetTime(
-    fromDate,
-    fromTime,
-    viewEnd,
-    true
-  ).full;
+  const inputStyle: React.CSSProperties = {
+    backgroundColor: colors.bgPrimary,
+    borderColor: colors.border,
+    color: colors.textPrimary,
+    fontSize: fonts.xs,
+  };
+
+  const activeShiftList: ShiftWindow[] =
+    shiftWindows.length > 0
+      ? shiftWindows
+      : [
+          { shift_type: 1, name: "Day Overall", start_dt: fromDt, end_dt: toDt },
+          { shift_type: 2, name: "General Shift", start_dt: fromDt, end_dt: toDt },
+          { shift_type: 3, name: "Shift 1", start_dt: fromDt, end_dt: toDt },
+          { shift_type: 4, name: "Shift 2", start_dt: fromDt, end_dt: toDt },
+          { shift_type: 5, name: "Shift 3", start_dt: fromDt, end_dt: toDt },
+        ];
 
   return (
-    <div className="w-full space-y-2 select-text">
-      {/* =====================================================================
-          TOP FILTER CARD
-      ===================================================================== */}
+    <div className="w-full space-y-3 select-none">
+      {/* TOP FILTER & SHIFT HEADER BAR */}
       <div
-        style={{
-          backgroundColor: colors.bgCard,
-          borderColor: colors.border,
-        }}
-        className="w-full border rounded-2xl p-3 flex flex-wrap items-center justify-between gap-3"
+        style={{ backgroundColor: colors.bgCard, borderColor: colors.border }}
+        className="border rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3"
       >
-        {/* Left: Page Title + HAAS Badge */}
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="h-9 w-9 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center shrink-0">
-              <Layers className="h-5 w-5 text-sky-500" />
-            </div>
-            <div>
-              <h1
-                style={{ fontSize: fonts.lg, color: colors.textPrimary }}
-                className="font-bold tracking-tight leading-tight"
-              >
-                HAAS Machine Status Line Graph
-              </h1>
-            </div>
-          </div>
-
-          <span
-            style={{ fontSize: fonts.xs }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500 text-white font-bold shadow-sm"
+        {/* Title */}
+        <div className="flex items-center gap-2.5">
+          <div
+            style={{ backgroundColor: `${colors.accent}20`, color: colors.accent }}
+            className="p-2 rounded-xl"
           >
-            <Cpu className="h-3.5 w-3.5" />
-            <span>HAAS CNC</span>
-          </span>
+            <Layers className="h-5 w-5" />
+          </div>
+          <div>
+            <h1
+              style={{ fontSize: fonts.lg, color: colors.textPrimary }}
+              className="font-extrabold leading-tight"
+            >
+              Machine Status Timeline
+            </h1>
+            <p style={{ fontSize: "11px", color: colors.textMuted }}>
+              History Log • Running, Idle, Stopped &amp; Disconnected
+            </p>
+          </div>
         </div>
 
-        {/* Center: Shift Selector Pills */}
+        {/* Shifts Tabs */}
         <div
-          style={{
-            backgroundColor: colors.bgPrimary,
-            borderColor: colors.border,
-            fontSize: fonts.xs,
-          }}
-          className="flex flex-wrap items-center gap-1 border rounded-xl px-2.5 py-1"
+          style={{ backgroundColor: colors.bgPrimary, borderColor: colors.border }}
+          className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl border"
         >
           <span
-            style={{ color: colors.textMuted }}
-            className="font-semibold mr-1"
+            style={{ fontSize: fonts.xs, color: colors.textMuted }}
+            className="px-2 font-bold"
           >
             Shifts:
           </span>
-          {(
-            [
-              "Shift 1",
-              "Shift 2",
-              "Shift 3",
-              "DayOverall",
-              "General Shift",
-            ] as ShiftOption[]
-          ).map((shift) => {
-            const isActive = activeShift === shift;
+          {activeShiftList.map((s) => {
+            const active = activeShiftType === s.shift_type;
             return (
               <button
-                key={shift}
-                onClick={() => handleShiftChange(shift)}
+                key={s.shift_type}
+                onClick={() => handleSelectShift(s)}
                 style={{
-                  backgroundColor: isActive ? colors.bgCard : "transparent",
-                  borderColor: isActive ? colors.border : "transparent",
-                  color: isActive ? colors.textPrimary : colors.textSecondary,
+                  backgroundColor: active ? colors.accent : "transparent",
+                  color: active ? "#ffffff" : colors.textSecondary,
+                  fontSize: fonts.xs,
                 }}
-                className="px-2.5 py-1 rounded-lg border font-semibold transition cursor-pointer"
+                className="px-2.5 py-1.5 rounded-lg font-bold transition cursor-pointer"
               >
-                {shift}
+                {s.name}
               </button>
             );
           })}
         </div>
 
-        {/* Right: From / To Date-Time + Submit + Export */}
+        {/* From / To Datetime + Submit + Export */}
         <div className="flex flex-wrap items-center gap-2">
-          {/* From Box */}
-          <div
-            style={{
-              backgroundColor: colors.bgPrimary,
-              borderColor: colors.border,
-              fontSize: fonts.xs,
-            }}
-            className="flex items-center gap-1.5 border rounded-xl px-3 py-1.5"
-          >
-            <Calendar className="h-3.5 w-3.5 text-sky-500 shrink-0" />
-            <span
-              style={{ color: colors.textMuted }}
-              className="font-semibold"
-            >
+          <div className="flex items-center gap-1.5">
+            <span style={{ fontSize: fonts.xs, color: colors.textMuted }} className="font-bold">
               From:
             </span>
             <input
-              type="date"
-              value={fromDate}
-              onChange={(e) => setFromDate(e.target.value)}
-              style={{ color: colors.textPrimary, colorScheme: mode }}
-              className="bg-transparent font-mono font-bold outline-none cursor-pointer"
-            />
-            <Clock className="h-3.5 w-3.5 text-amber-500 shrink-0 ml-1" />
-            <input
-              type="time"
-              value={fromTime}
-              onChange={(e) => setFromTime(e.target.value)}
-              style={{ color: colors.textPrimary, colorScheme: mode }}
-              className="bg-transparent font-mono font-bold outline-none cursor-pointer"
+              type="datetime-local"
+              value={fromDt}
+              onChange={(e) => {
+                setActiveShiftType(null);
+                setFromDt(e.target.value);
+              }}
+              style={inputStyle}
+              className="px-2.5 py-1.5 rounded-xl border outline-none font-semibold"
             />
           </div>
 
-          {/* To Box */}
-          <div
-            style={{
-              backgroundColor: colors.bgPrimary,
-              borderColor: colors.border,
-              fontSize: fonts.xs,
-            }}
-            className="flex items-center gap-1.5 border rounded-xl px-3 py-1.5"
-          >
-            <Calendar className="h-3.5 w-3.5 text-sky-500 shrink-0" />
-            <span
-              style={{ color: colors.textMuted }}
-              className="font-semibold"
-            >
+          <div className="flex items-center gap-1.5">
+            <span style={{ fontSize: fonts.xs, color: colors.textMuted }} className="font-bold">
               To:
             </span>
             <input
-              type="date"
-              value={toDate}
-              onChange={(e) => setToDate(e.target.value)}
-              style={{ color: colors.textPrimary, colorScheme: mode }}
-              className="bg-transparent font-mono font-bold outline-none cursor-pointer"
-            />
-            <Clock className="h-3.5 w-3.5 text-amber-500 shrink-0 ml-1" />
-            <input
-              type="time"
-              value={toTime}
-              onChange={(e) => setToTime(e.target.value)}
-              style={{ color: colors.textPrimary, colorScheme: mode }}
-              className="bg-transparent font-mono font-bold outline-none cursor-pointer"
+              type="datetime-local"
+              value={toDt}
+              onChange={(e) => {
+                setActiveShiftType(null);
+                setToDt(e.target.value);
+              }}
+              style={inputStyle}
+              className="px-2.5 py-1.5 rounded-xl border outline-none font-semibold"
             />
           </div>
 
-          {/* Submit Button */}
           <button
-            onClick={resetZoom}
-            style={{ fontSize: fonts.xs }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-600 text-white font-bold transition shadow-sm cursor-pointer"
+            onClick={() => fetchTimeline()}
+            disabled={isLoading}
+            style={{
+              backgroundColor: colors.accent,
+              color: "#ffffff",
+              fontSize: fonts.xs,
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl font-bold hover:opacity-90 cursor-pointer disabled:opacity-50"
           >
-            <RefreshCw className="h-3.5 w-3.5" />
+            <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? "animate-spin" : ""}`} />
             <span>Submit</span>
           </button>
 
-          {/* Export Button */}
           <button
-            onClick={handleExportCSV}
-            style={{ fontSize: fonts.xs }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-500 font-bold transition cursor-pointer"
+            onClick={handleExport}
+            disabled={timelines.length === 0}
+            style={{
+              backgroundColor: colors.bgPrimary,
+              borderColor: colors.border,
+              color: colors.textPrimary,
+              fontSize: fonts.xs,
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border font-bold hover:opacity-80 cursor-pointer disabled:opacity-40"
           >
             <Download className="h-3.5 w-3.5" />
             <span>Export</span>
@@ -563,258 +566,264 @@ export default function MachineStatusLineGraphPage() {
         </div>
       </div>
 
-      {/* =====================================================================
-          MAIN WORKSPACE: LEFT HAAS MACHINE SELECTOR + RIGHT TIMELINE CARD
-      ===================================================================== */}
-      <div className="flex flex-col lg:flex-row gap-2 w-full">
-        {/* LEFT SIDEBAR: HAAS MACHINE SELECTION CARD */}
-        <aside
-          style={{
-            backgroundColor: colors.bgCard,
-            borderColor: colors.border,
-          }}
-          className={`${
-            sidebarOpen ? "w-full lg:w-64" : "w-full lg:w-12"
-          } border rounded-2xl flex flex-col transition-all duration-200 shrink-0 overflow-hidden`}
-        >
-          {sidebarOpen ? (
-            <>
-              {/* Sidebar Header */}
-              <div
-                style={{ borderColor: colors.border }}
-                className="p-3 border-b flex items-center justify-between gap-2"
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <Filter className="h-4 w-4 text-sky-500 shrink-0" />
-                  <span
-                    style={{ fontSize: fonts.xs, color: colors.textPrimary }}
-                    className="font-extrabold uppercase tracking-wider leading-tight"
-                  >
-                    HAAS
-                    <br />
-                    MACHINES
-                  </span>
-                </div>
+      {errorMsg && (
+        <div className="p-3 rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-400 flex items-center gap-2">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          <span style={{ fontSize: fonts.xs }} className="font-semibold">
+            {errorMsg}
+          </span>
+        </div>
+      )}
 
-                <div className="flex items-center gap-1.5">
-                  <span className="px-2.5 py-1 rounded-full bg-sky-500/15 border border-sky-500/35 text-sky-500 text-[11px] font-bold leading-tight text-center">
-                    {selectedIds.length}/{allMachines.length}
-                    <br />
-                    selected
-                  </span>
-                  <button
-                    onClick={() => setSidebarOpen(false)}
-                    style={{ color: colors.textMuted }}
-                    className="p-1 rounded-lg hover:bg-slate-500/10 cursor-pointer"
-                    title="Collapse Sidebar"
-                  >
-                    <ChevronLeft className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-
-              {/* Search Input + Multi-Select Controls */}
-              <div className="p-3 pb-2">
-                <div className="relative">
-                  <Search
-                    style={{ color: colors.textMuted }}
-                    className="h-3.5 w-3.5 absolute left-3 top-1/2 -translate-y-1/2"
-                  />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search HAAS machines..."
-                    style={{
-                      backgroundColor: colors.bgPrimary,
-                      borderColor: colors.border,
-                      color: colors.textPrimary,
-                      fontSize: fonts.xs,
-                    }}
-                    className="w-full border rounded-xl pl-8 pr-3 py-2 outline-none focus:border-sky-500"
-                  />
-                </div>
-
-                <div
-                  style={{ fontSize: fonts.xs }}
-                  className="flex items-center justify-between mt-2.5 px-0.5"
+      {/* MAIN SPLIT WORKSPACE: LEFT MACHINE SIDEBAR + RIGHT TIMELINE CANVAS */}
+      <div className="flex flex-col lg:flex-row gap-3 items-stretch">
+        {/* LEFT SIDEBAR: MACHINE CHECKBOX LIST */}
+        {sidebarOpen && (
+          <aside
+            style={{ backgroundColor: colors.bgCard, borderColor: colors.border }}
+            className="w-full lg:w-[270px] shrink-0 border rounded-2xl p-3 flex flex-col gap-2.5 max-h-[680px]"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span
+                  style={{ fontSize: fonts.xs, color: colors.textPrimary }}
+                  className="font-extrabold uppercase tracking-wider"
                 >
-                  <label
-                    style={{ color: colors.textSecondary }}
-                    className="inline-flex items-center gap-1.5 cursor-pointer font-semibold"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={multiSelectMode}
-                      onChange={(e) => setMultiSelectMode(e.target.checked)}
-                      className="rounded accent-sky-500 cursor-pointer"
-                    />
-                    <span>Multi-select mode</span>
-                  </label>
-
-                  <div className="flex items-center gap-1.5 font-bold">
-                    <button
-                      onClick={handleSelectAll}
-                      className="text-sky-500 hover:underline cursor-pointer"
-                    >
-                      All
-                    </button>
-                    <span style={{ color: colors.textMuted }}>|</span>
-                    <button
-                      onClick={handleResetSelection}
-                      style={{ color: colors.textMuted }}
-                      className="hover:opacity-80 cursor-pointer"
-                    >
-                      Reset
-                    </button>
-                  </div>
-                </div>
+                  MACHINES
+                </span>
+                <span
+                  style={{
+                    backgroundColor: `${colors.accent}20`,
+                    color: colors.accent,
+                    fontSize: "11px",
+                  }}
+                  className="px-2 py-0.5 rounded-full font-extrabold"
+                >
+                  {selectedIds.length}/{machines.length} selected
+                </span>
               </div>
+              <button
+                onClick={() => setSidebarOpen(false)}
+                style={{ color: colors.textMuted }}
+                className="p-1 rounded-lg hover:opacity-80 cursor-pointer"
+                title="Collapse sidebar"
+              >
+                <PanelLeftClose className="h-4 w-4" />
+              </button>
+            </div>
 
-              {/* Scrollable HAAS Machine List */}
-              <div className="max-h-[540px] overflow-y-auto px-3 pb-3 space-y-1.5">
-                {filteredSidebarMachines.map((m) => {
-                  const checked = selectedIds.includes(m.id);
-                  return (
-                    <button
-                      key={m.id}
-                      onClick={() => toggleMachine(m.id)}
-                      style={{
-                        backgroundColor: checked
-                          ? "rgba(14, 165, 233, 0.12)"
-                          : "transparent",
-                        borderColor: checked
-                          ? "rgba(14, 165, 233, 0.45)"
-                          : "transparent",
-                        color: checked ? "#0ea5e9" : colors.textPrimary,
-                        fontSize: fonts.xs,
-                      }}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl border text-left font-mono font-bold transition hover:bg-slate-500/10 cursor-pointer"
-                    >
+            {/* Search Input */}
+            <div className="relative">
+              <Search
+                style={{ color: colors.textMuted }}
+                className="h-3.5 w-3.5 absolute left-2.5 top-1/2 -translate-y-1/2"
+              />
+              <input
+                type="text"
+                value={machineSearch}
+                onChange={(e) => setMachineSearch(e.target.value)}
+                placeholder="Search machines..."
+                style={inputStyle}
+                className="w-full pl-8 pr-2.5 py-1.5 rounded-xl border outline-none"
+              />
+            </div>
+
+            {/* Multi-select mode + All | Reset */}
+            <div className="flex items-center justify-between px-0.5">
+              <label
+                style={{ fontSize: "11px", color: colors.textSecondary }}
+                className="inline-flex items-center gap-1.5 font-semibold cursor-pointer"
+              >
+                <input
+                  type="checkbox"
+                  checked={multiSelect}
+                  onChange={(e) => setMultiSelect(e.target.checked)}
+                  className="rounded accent-blue-500 cursor-pointer"
+                />
+                <span>Multi-select mode</span>
+              </label>
+
+              <div className="flex items-center gap-2" style={{ fontSize: "11px" }}>
+                <button
+                  onClick={() => setSelectedIds(machines.map((m) => m.machine_id))}
+                  style={{ color: colors.accent }}
+                  className="font-bold hover:underline cursor-pointer"
+                >
+                  All
+                </button>
+                <span style={{ color: colors.textMuted }}>|</span>
+                <button
+                  onClick={() => setSelectedIds([])}
+                  style={{ color: colors.textMuted }}
+                  className="font-bold hover:underline cursor-pointer"
+                >
+                  Reset
+                </button>
+              </div>
+            </div>
+
+            {/* Scrollable Machine List */}
+            <div className="flex-1 overflow-y-auto space-y-1.5 pr-1">
+              {filteredMachines.map((m) => {
+                const checked = selectedIds.includes(m.machine_id);
+                return (
+                  <label
+                    key={m.machine_id}
+                    style={{
+                      backgroundColor: checked ? `${colors.accent}18` : colors.bgPrimary,
+                      borderColor: checked ? colors.accent : colors.border,
+                    }}
+                    className="flex items-center justify-between px-3 py-2 rounded-xl border cursor-pointer transition-colors"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleMachine(m.machine_id)}
+                        className="rounded accent-blue-500 cursor-pointer shrink-0"
+                      />
                       <span
                         style={{
-                          borderColor: checked ? "#0ea5e9" : colors.border,
-                          backgroundColor: checked
-                            ? "#0ea5e9"
-                            : colors.bgPrimary,
+                          fontSize: fonts.xs,
+                          color: checked ? colors.accent : colors.textPrimary,
                         }}
-                        className="h-4 w-4 rounded flex items-center justify-center border text-[10px] text-white shrink-0"
+                        className="font-extrabold truncate"
                       >
-                        {checked && "✓"}
+                        {m.name || `Machine ${m.machine_id}`}
                       </span>
-                      <span className="truncate">{m.id}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </>
-          ) : (
-            <div className="flex lg:flex-col items-center justify-between lg:justify-start p-2 lg:py-3 gap-3">
-              <button
-                onClick={() => setSidebarOpen(true)}
-                style={{
-                  backgroundColor: colors.bgPrimary,
-                  borderColor: colors.border,
-                }}
-                className="p-1.5 rounded-lg border text-sky-500 hover:opacity-80 cursor-pointer"
-                title="Expand HAAS Machine List"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-              <span
-                style={{ color: colors.textMuted }}
-                className="lg:[writing-mode:vertical-rl] lg:rotate-180 text-[11px] font-bold tracking-widest uppercase lg:mt-2"
-              >
-                HAAS Machines ({selectedIds.length})
-              </span>
-            </div>
-          )}
-        </aside>
-
-        {/* RIGHT PANEL: STATUS LINE GRAPH CARD */}
-        <main
-          style={{
-            backgroundColor: colors.bgCard,
-            borderColor: colors.border,
-          }}
-          className="flex-1 border rounded-2xl p-3 flex flex-col justify-between overflow-hidden"
-        >
-          {/* Compact Graph Header & Zoom Controls */}
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2
-                style={{ fontSize: fonts.base, color: colors.textPrimary }}
-                className="font-extrabold uppercase tracking-wider"
-              >
-                HAAS STATUS LINE GRAPH
-              </h2>
-              <span
-                style={{ fontSize: fonts.xs }}
-                className="px-2.5 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/35 text-sky-500 font-bold"
-              >
-                {activeMachines.length} Machines Active
-              </span>
-
-              {/* Status Legend (Running, Stopped, Idle only) */}
-              <div
-                style={{ fontSize: "12px", color: colors.textSecondary }}
-                className="flex items-center gap-3.5 ml-2"
-              >
-                {(["Running", "Idle", "Stopped"] as MachineStatusType[]).map(
-                  (st) => (
+                    </div>
                     <span
-                      key={st}
-                      className="inline-flex items-center gap-1.5 font-semibold"
+                      style={{ fontSize: "10px", color: colors.textMuted }}
+                      className="font-semibold ml-1 shrink-0"
                     >
-                      <span
-                        style={{ backgroundColor: STATUS_COLORS[st] }}
-                        className="h-2.5 w-2.5 rounded-sm"
-                      />
-                      <span>{st}</span>
+                      {m.prefix}
                     </span>
-                  )
-                )}
-              </div>
+                  </label>
+                );
+              })}
+            </div>
+          </aside>
+        )}
+
+        {/* RIGHT TIMELINE GRAPH PANEL */}
+        <section
+          style={{ backgroundColor: colors.bgCard, borderColor: colors.border }}
+          className="flex-1 min-w-0 border rounded-2xl p-4 flex flex-col justify-between gap-3"
+        >
+          {/* Graph Header: Title + Status Legend + Zoom Toolbar */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5">
+              {!sidebarOpen && (
+                <button
+                  onClick={() => setSidebarOpen(true)}
+                  style={{
+                    backgroundColor: colors.bgPrimary,
+                    borderColor: colors.border,
+                    color: colors.textPrimary,
+                  }}
+                  className="p-1.5 rounded-xl border cursor-pointer"
+                  title="Show machine list"
+                >
+                  <PanelLeftOpen className="h-4 w-4" />
+                </button>
+              )}
+              <span
+                style={{ fontSize: fonts.sm, color: colors.textPrimary }}
+                className="font-extrabold uppercase tracking-wide"
+              >
+                MACHINE STATUS TIMELINE
+              </span>
+              <span
+                style={{
+                  backgroundColor: `${colors.accent}20`,
+                  color: colors.accent,
+                  fontSize: "11px",
+                }}
+                className="px-2.5 py-0.5 rounded-full font-extrabold"
+              >
+                {timelines.length} Machines Active
+              </span>
             </div>
 
-            {/* Zoom Controls Only */}
-            <div
-              style={{
-                backgroundColor: colors.bgPrimary,
-                borderColor: colors.border,
-                fontSize: fonts.xs,
-              }}
-              className="flex items-center gap-1 border rounded-xl px-2.5 py-1"
-            >
-              <span
-                style={{ color: colors.textMuted }}
-                className="font-semibold"
-              >
+            {/* 4 Status Color Pills */}
+            <div className="flex flex-wrap items-center gap-2">
+              {ALL_STATES.map((st) => (
+                <span
+                  key={st}
+                  style={{
+                    backgroundColor: STATE_CONFIG[st].bgBadge,
+                    color: STATE_CONFIG[st].textBadge,
+                    fontSize: "11px",
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-extrabold"
+                >
+                  <span
+                    className="h-2.5 w-2.5 rounded-sm"
+                    style={{ backgroundColor: STATE_CONFIG[st].color }}
+                  />
+                  {STATE_CONFIG[st].label}
+                </span>
+              ))}
+            </div>
+
+            {/* Zoom Window Presets + Zoom Buttons */}
+            <div className="flex items-center gap-1.5">
+              {[1, 2, 4, 8].map((h) => (
+                <button
+                  key={h}
+                  onClick={() => applyWindowPreset(h)}
+                  style={{
+                    backgroundColor: colors.bgPrimary,
+                    borderColor: colors.border,
+                    color: colors.textSecondary,
+                    fontSize: "11px",
+                  }}
+                  className="px-2 py-1 rounded-lg border font-bold hover:opacity-80 cursor-pointer"
+                >
+                  {h}h
+                </button>
+              ))}
+              <span style={{ fontSize: "11px", color: colors.textMuted }} className="ml-1 font-bold">
                 Zoom:
               </span>
               <button
-                onClick={() => applyZoomFactor(0.75)}
-                style={{ color: colors.textSecondary }}
-                className="p-1 rounded hover:bg-slate-500/10 cursor-pointer"
-                title="Zoom In"
-              >
-                <ZoomIn className="h-3.5 w-3.5" />
-              </button>
-              <span className="font-mono font-bold text-sky-500 min-w-[42px] text-center">
-                {zoomPct}%
-              </span>
-              <button
                 onClick={() => applyZoomFactor(1.33)}
-                style={{ color: colors.textSecondary }}
-                className="p-1 rounded hover:bg-slate-500/10 cursor-pointer"
+                style={{
+                  backgroundColor: colors.bgPrimary,
+                  borderColor: colors.border,
+                  color: colors.textPrimary,
+                }}
+                className="p-1.5 rounded-lg border hover:opacity-80 cursor-pointer"
                 title="Zoom Out"
               >
                 <ZoomOut className="h-3.5 w-3.5" />
               </button>
+              <span
+                style={{ fontSize: "11px", color: colors.accent }}
+                className="font-extrabold min-w-[42px] text-center"
+              >
+                {zoomPercent}%
+              </span>
+              <button
+                onClick={() => applyZoomFactor(0.75)}
+                style={{
+                  backgroundColor: colors.bgPrimary,
+                  borderColor: colors.border,
+                  color: colors.textPrimary,
+                }}
+                className="p-1.5 rounded-lg border hover:opacity-80 cursor-pointer"
+                title="Zoom In"
+              >
+                <ZoomIn className="h-3.5 w-3.5" />
+              </button>
               <button
                 onClick={resetZoom}
-                style={{ color: colors.textSecondary }}
-                className="p-1 rounded hover:bg-slate-500/10 cursor-pointer"
+                style={{
+                  backgroundColor: colors.bgPrimary,
+                  borderColor: colors.border,
+                  color: colors.textPrimary,
+                }}
+                className="p-1.5 rounded-lg border hover:opacity-80 cursor-pointer"
                 title="Reset Zoom"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
@@ -822,275 +831,260 @@ export default function MachineStatusLineGraphPage() {
             </div>
           </div>
 
-          {/* Inner Plot Box */}
+          <p style={{ fontSize: "11px", color: colors.textMuted }}>
+            Scroll wheel to zoom • Drag to pan • Double-click to zoom in
+          </p>
+
+          {/* TIMELINE CANVAS */}
           <div
-            style={{
-              backgroundColor: colors.bgPrimary,
-              borderColor: colors.border,
-            }}
-            className="border rounded-xl flex flex-col overflow-hidden"
+            style={{ backgroundColor: colors.bgPrimary, borderColor: colors.border }}
+            className="border rounded-xl p-4 overflow-hidden relative"
           >
-            {/* Axis Titles Row */}
-            <div
-              style={{ color: colors.textMuted }}
-              className="flex items-center justify-between px-4 pt-2 pb-0.5 text-[11px] font-bold tracking-wider uppercase"
-            >
-              <span>MACHINE NAME (Y)</span>
-              <span>TIME (X)</span>
+            {/* Axis Top Labels */}
+            <div className="flex items-center justify-between mb-3">
+              <span
+                style={{ fontSize: "11px", color: colors.textMuted }}
+                className="font-extrabold uppercase tracking-wider"
+              >
+                MACHINE NAME (Y)
+              </span>
+              <span
+                style={{ fontSize: "11px", color: colors.textMuted }}
+                className="font-extrabold uppercase tracking-wider"
+              >
+                TIME (X)
+              </span>
             </div>
 
-            {/* Chart Plot Area */}
-            <div className="flex overflow-hidden px-4 pb-2 min-h-[460px]">
-              {/* Left Y-Axis Labels Column */}
+            {isLoading && timelines.length === 0 ? (
               <div
-                style={{ borderColor: colors.border }}
-                className="w-36 shrink-0 flex flex-col justify-around py-1.5 pr-3 border-r"
+                style={{ fontSize: fonts.sm, color: colors.textMuted }}
+                className="py-20 text-center"
               >
-                {activeMachines.length === 0 ? (
-                  <span
-                    style={{ fontSize: fonts.xs, color: colors.textMuted }}
-                  >
-                    No selection
-                  </span>
-                ) : (
-                  activeMachines.map((m) => (
-                    <div
-                      key={m.id}
-                      style={{
-                        fontSize: fonts.xs,
-                        color: colors.textPrimary,
-                      }}
-                      className="h-12 flex items-center justify-end font-mono font-extrabold whitespace-nowrap"
-                    >
-                      {m.id}
-                    </div>
-                  ))
-                )}
+                Loading machine timeline history...
               </div>
-
-              {/* Right Interactive Timeline Canvas */}
+            ) : timelines.length === 0 ? (
               <div
-                ref={chartAreaRef}
-                onMouseDown={handleMouseDown}
-                onMouseMove={handleMouseMove}
-                onMouseUp={handleMouseUp}
-                onMouseLeave={() => {
-                  handleMouseUp();
-                  setHoveredInfo(null);
-                }}
-                onDoubleClick={() => applyZoomFactor(0.6)}
-                style={{ borderColor: colors.border }}
-                className={`flex-1 relative flex flex-col justify-around py-1.5 overflow-hidden border-b ${
-                  isDragging ? "cursor-grabbing" : "cursor-grab"
-                }`}
+                style={{ fontSize: fonts.sm, color: colors.textMuted }}
+                className="py-20 text-center border border-dashed rounded-xl"
               >
-                {/* Vertical Dashed Grid Lines */}
-                {xAxisTicks.map((tickMin) => {
-                  const leftPct = ((tickMin - viewStart) / viewSpan) * 100;
-                  return (
-                    <div
-                      key={`grid-${tickMin}`}
-                      style={{
-                        left: `${leftPct}%`,
-                        borderColor: colors.border,
-                      }}
-                      className="absolute top-0 bottom-0 border-l border-dashed pointer-events-none"
-                    />
-                  );
-                })}
-
-                {/* Horizontal Machine Timeline Bars */}
-                {activeMachines.length === 0 ? (
-                  <div
-                    style={{ fontSize: fonts.xs, color: colors.textMuted }}
-                    className="flex-1 flex items-center justify-center"
-                  >
-                    Select one or more HAAS machines from the left sidebar to render timeline bars.
-                  </div>
-                ) : (
-                  activeMachines.map((machine) => (
-                    <div
-                      key={machine.id}
-                      className="h-12 w-full relative flex items-center"
-                    >
-                      {/* Horizontal Center Guide Line */}
+                Select one or more machines from the left panel and click Submit.
+              </div>
+            ) : (
+              <div className="flex">
+                {/* Y-Axis Machine Name Column */}
+                <div className="w-[140px] sm:w-[165px] shrink-0 pr-3 flex flex-col justify-between">
+                  <div className="space-y-5 py-2">
+                    {timelines.map((m) => (
                       <div
-                        style={{ borderColor: colors.border }}
-                        className="absolute inset-x-0 top-1/2 -translate-y-1/2 border-t border-dashed opacity-60 pointer-events-none"
-                      />
-
-                      {/* Status Segments */}
-                      {machine.segments.map((seg, idx) => {
-                        if (seg.endMin <= viewStart || seg.startMin >= viewEnd) {
-                          return null;
-                        }
-                        const clampedStart = Math.max(viewStart, seg.startMin);
-                        const clampedEnd = Math.min(viewEnd, seg.endMin);
-                        const leftPct =
-                          ((clampedStart - viewStart) / viewSpan) * 100;
-                        const widthPct =
-                          ((clampedEnd - clampedStart) / viewSpan) * 100;
-
-                        return (
-                          <div
-                            key={`${machine.id}-${idx}`}
-                            onMouseEnter={(e) =>
-                              setHoveredInfo({
-                                machineId: machine.id,
-                                model: machine.model,
-                                segment: seg,
-                                x: e.clientX,
-                                y: e.clientY,
-                              })
-                            }
-                            onMouseMove={(e) =>
-                              setHoveredInfo((prev) =>
-                                prev
-                                  ? { ...prev, x: e.clientX, y: e.clientY }
-                                  : null
-                              )
-                            }
-                            onMouseLeave={() => setHoveredInfo(null)}
-                            style={{
-                              left: `${leftPct}%`,
-                              width: `${Math.max(widthPct, 0.15)}%`,
-                              backgroundColor: STATUS_COLORS[seg.status],
-                            }}
-                            className="absolute h-9 transition-opacity hover:brightness-110"
-                          />
-                        );
-                      })}
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-
-            {/* X-Axis Time & Date Labels */}
-            <div className="flex px-4 pb-2.5">
-              <div className="w-36 shrink-0" />
-              <div className="flex-1 relative h-8">
-                {xAxisTicks.map((tickMin) => {
-                  const leftPct = ((tickMin - viewStart) / viewSpan) * 100;
-                  const lbl = formatOffsetTime(fromDate, fromTime, tickMin);
-                  return (
-                    <div
-                      key={`lbl-${tickMin}`}
-                      style={{ left: `${leftPct}%` }}
-                      className="absolute -translate-x-1/2 flex flex-col items-center text-[10px] font-mono leading-tight"
-                    >
-                      <span
-                        style={{ color: colors.textPrimary }}
-                        className="font-bold"
+                        key={m.machine_id}
+                        className="h-9 flex flex-col justify-center"
+                        title={m.name}
                       >
-                        {lbl.time}
-                      </span>
-                      <span style={{ color: colors.textMuted }}>
-                        {lbl.dateShort}
-                      </span>
-                    </div>
-                  );
-                })}
+                        <span
+                          style={{ fontSize: fonts.xs, color: colors.textPrimary }}
+                          className="font-extrabold truncate"
+                        >
+                          {m.name || `Machine ${m.machine_id}`}
+                        </span>
+                        <span
+                          style={{ fontSize: "10px", color: colors.textMuted }}
+                          className="truncate"
+                        >
+                          Run: {formatDuration(Math.round(m.summary_s.Running || 0))}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="h-9" />
+                </div>
+
+                {/* Interactive Zoom/Pan Timeline Tracks Area */}
+                <div
+                  ref={trackContainerRef}
+                  onWheel={handleWheel}
+                  onMouseDown={handleMouseDown}
+                  onMouseMove={handleMouseMove}
+                  onMouseUp={stopDragging}
+                  onMouseLeave={() => {
+                    stopDragging();
+                    setHoverInfo(null);
+                  }}
+                  onDoubleClick={() => applyZoomFactor(0.5, 0.5)}
+                  className="flex-1 min-w-0 relative cursor-grab active:cursor-grabbing"
+                >
+                  {/* Vertical Grid Lines */}
+                  <div className="absolute inset-0 bottom-9 pointer-events-none">
+                    {axisTicks.map((t, idx) => (
+                      <div
+                        key={idx}
+                        style={{
+                          left: `${t.posPct}%`,
+                          borderColor: colors.border,
+                        }}
+                        className="absolute top-0 bottom-0 border-l border-dashed opacity-60"
+                      />
+                    ))}
+                  </div>
+
+                  {/* Machine Horizontal Swimlanes */}
+                  <div className="space-y-5 py-2 relative z-10">
+                    {timelines.map((m) => (
+                      <div
+                        key={m.machine_id}
+                        className="h-9 w-full relative flex items-center"
+                      >
+                        {/* Baseline dashed track */}
+                        <div
+                          style={{ borderColor: colors.border }}
+                          className="w-full border-b border-dashed absolute inset-x-0"
+                        />
+
+                        {/* Timeline Status Bars */}
+                        <div className="w-full h-7 relative rounded overflow-hidden bg-slate-800/30">
+                          {m.segments.map((seg, i) => {
+                            const sMs = parseTs(seg.start);
+                            const eMs = parseTs(seg.end);
+                            if (eMs <= viewStartMs || sMs >= viewEndMs) return null;
+
+                            const clampedStart = Math.max(sMs, viewStartMs);
+                            const clampedEnd = Math.min(eMs, viewEndMs);
+                            const leftPct = ((clampedStart - viewStartMs) / viewSpanMs) * 100;
+                            const widthPct = Math.max(
+                              ((clampedEnd - clampedStart) / viewSpanMs) * 100,
+                              0.15
+                            );
+
+                            return (
+                              <div
+                                key={i}
+                                onMouseEnter={(e) =>
+                                  setHoverInfo({
+                                    machineName: m.name,
+                                    segment: seg,
+                                    x: e.clientX,
+                                    y: e.clientY,
+                                  })
+                                }
+                                onMouseMove={(e) =>
+                                  setHoverInfo({
+                                    machineName: m.name,
+                                    segment: seg,
+                                    x: e.clientX,
+                                    y: e.clientY,
+                                  })
+                                }
+                                onMouseLeave={() => setHoverInfo(null)}
+                                style={{
+                                  left: `${leftPct}%`,
+                                  width: `${widthPct}%`,
+                                  backgroundColor: STATE_CONFIG[seg.state].color,
+                                }}
+                                className="absolute top-0 bottom-0 transition-opacity hover:opacity-85"
+                              />
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* X-Axis Timestamp Labels */}
+                  <div
+                    style={{ borderColor: colors.border }}
+                    className="h-9 border-t relative mt-1"
+                  >
+                    {axisTicks.map((t, idx) => (
+                      <div
+                        key={idx}
+                        style={{ left: `${t.posPct}%` }}
+                        className="absolute top-1.5 -translate-x-1/2 text-center leading-tight pointer-events-none"
+                      >
+                        <div
+                          style={{ fontSize: "10px", color: colors.textPrimary }}
+                          className="font-bold"
+                        >
+                          {t.time}
+                        </div>
+                        <div style={{ fontSize: "9px", color: colors.textMuted }}>
+                          {t.date}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               </div>
-            </div>
+            )}
           </div>
 
-          {/* Bottom Full-Range & Zoom-Range Footer + Scrubber Bar */}
-          <div className="mt-2 space-y-1.5">
-            <div className="flex flex-wrap items-center justify-between text-[11px] font-mono">
-              <span style={{ color: colors.textMuted }}>
-                Full: {fullStartLabel}
+          {/* BOTTOM RANGE SCRUBBER BAR */}
+          <div className="space-y-1">
+            <div
+              style={{ fontSize: "11px", color: colors.textMuted }}
+              className="flex flex-wrap items-center justify-between gap-2 font-semibold"
+            >
+              <span>Full: {formatFullStamp(fullStartMs)}</span>
+              <span style={{ color: colors.accent }} className="font-extrabold">
+                Zoom Range: {formatFullStamp(viewStartMs)} &rarr; {formatFullStamp(viewEndMs)}
               </span>
-              <span className="text-sky-500 font-bold">
-                Zoom Range: {zoomStartLabel} → {zoomEndLabel}
-              </span>
-              <span style={{ color: colors.textMuted }}>{fullEndLabel}</span>
+              <span>{formatFullStamp(fullEndMs)}</span>
             </div>
 
             <div
-              style={{
-                backgroundColor: colors.bgPrimary,
-                borderColor: colors.border,
-              }}
-              className="w-full h-3.5 border rounded-md relative overflow-hidden"
+              style={{ backgroundColor: colors.bgPrimary, borderColor: colors.border }}
+              className="h-5 rounded-lg border relative overflow-hidden"
             >
               <div
                 style={{
-                  left: `${(viewStart / TOTAL_MINUTES) * 100}%`,
-                  width: `${(viewSpan / TOTAL_MINUTES) * 100}%`,
+                  left: `${((viewStartMs - fullStartMs) / fullSpanMs) * 100}%`,
+                  width: `${(viewSpanMs / fullSpanMs) * 100}%`,
+                  backgroundColor: `${colors.accent}35`,
+                  borderColor: colors.accent,
                 }}
-                className="absolute top-0 bottom-0 bg-sky-500/80 border-x-2 border-sky-200 rounded-sm"
+                className="absolute top-0 bottom-0 border-x-2"
               />
             </div>
           </div>
-        </main>
+        </section>
       </div>
 
-      {/* =====================================================================
-          FLOATING HOVER TOOLTIP (Theme Aware)
-      ===================================================================== */}
-      {hoveredInfo && (
+      {/* FLOATING SEGMENT HOVER TOOLTIP */}
+      {hoverInfo && (
         <div
           style={{
             left: Math.min(
-              typeof window !== "undefined" ? window.innerWidth - 240 : 800,
-              hoveredInfo.x + 14
+              hoverInfo.x + 14,
+              typeof window !== "undefined" ? window.innerWidth - 260 : hoverInfo.x
             ),
-            top: Math.max(12, hoveredInfo.y - 85),
-            backgroundColor: colors.bgCard,
+            top: Math.max(hoverInfo.y - 85, 12),
+            backgroundColor: colors.bgSecondary,
             borderColor: colors.border,
-            fontSize: fonts.xs,
+            color: colors.textPrimary,
           }}
-          className="fixed z-50 pointer-events-none border rounded-xl px-3.5 py-2.5 shadow-xl space-y-1"
+          className="fixed z-50 pointer-events-none border rounded-xl px-3.5 py-2.5 shadow-xl space-y-1 min-w-[230px]"
         >
-          <div className="flex items-center justify-between gap-4">
-            <span
-              style={{ color: colors.textPrimary }}
-              className="font-mono font-extrabold"
-            >
-              {hoveredInfo.machineId}
+          <div className="flex items-center justify-between gap-2">
+            <span style={{ fontSize: fonts.xs }} className="font-extrabold">
+              {hoverInfo.machineName}
             </span>
             <span
-              style={{ color: STATUS_COLORS[hoveredInfo.segment.status] }}
-              className="font-bold"
+              style={{
+                backgroundColor: STATE_CONFIG[hoverInfo.segment.state].bgBadge,
+                color: STATE_CONFIG[hoverInfo.segment.state].textBadge,
+                fontSize: "11px",
+              }}
+              className="px-2 py-0.5 rounded font-extrabold"
             >
-              ● {hoveredInfo.segment.status}
+              {hoverInfo.segment.state}
             </span>
           </div>
-          <p
-            style={{ color: colors.textSecondary }}
-            className="font-mono text-[11px]"
-          >
-            {
-              formatOffsetTime(
-                fromDate,
-                fromTime,
-                hoveredInfo.segment.startMin
-              ).time
-            }{" "}
-            –{" "}
-            {
-              formatOffsetTime(fromDate, fromTime, hoveredInfo.segment.endMin)
-                .time
-            }{" "}
-            ({hoveredInfo.segment.endMin - hoveredInfo.segment.startMin} min)
-          </p>
-          {hoveredInfo.segment.program && (
-            <p
-              style={{ color: colors.textMuted }}
-              className="font-mono text-[11px]"
-            >
-              Program:{" "}
-              <span className="text-sky-500 font-semibold">
-                {hoveredInfo.segment.program}
-              </span>
-            </p>
-          )}
-          {hoveredInfo.segment.alarmCode && (
-            <p className="text-rose-500 font-mono font-bold text-[11px]">
-              Alarm: {hoveredInfo.segment.alarmCode}
-            </p>
-          )}
+          <div style={{ fontSize: "11px", color: colors.textSecondary }}>
+            <div>Start: {hoverInfo.segment.start}</div>
+            <div>End: {hoverInfo.segment.end}</div>
+            <div className="font-bold mt-0.5" style={{ color: colors.textPrimary }}>
+              Duration: {formatDuration(Math.round(hoverInfo.segment.duration_s))}
+            </div>
+          </div>
         </div>
       )}
     </div>
