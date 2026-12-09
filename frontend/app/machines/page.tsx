@@ -22,7 +22,6 @@ import { useAuth } from "@/context/AuthContext";
 import { BASE_URL } from "@/ENUM";
 import {
   LiveState,
-  formatAge,
   formatDuration,
   getStateStyle,
 } from "@/utils/machineFormat";
@@ -99,9 +98,37 @@ type PieSliceKey = "Running" | "Idle" | "Stopped" | null;
 const API_URL = `${BASE_URL}/api/machine-meter`;
 const POLL_INTERVAL_MS = 10000;
 
+// No text on this page is allowed to be smaller than this (px).
+const MIN_FONT_PX = 13;
+
+/** Turns "11px" / "0.7rem" / 10 into a size that is never below MIN_FONT_PX. */
+function clampFont(value: unknown): unknown {
+  let px: number | null = null;
+  if (typeof value === "number") {
+    px = value;
+  } else if (typeof value === "string") {
+    const m = value.trim().match(/^([\d.]+)\s*(px|rem|em)?$/);
+    if (m) px = parseFloat(m[1]) * (m[2] === "rem" || m[2] === "em" ? 16 : 1);
+  }
+  if (px === null || Number.isNaN(px)) return value;
+  return `${Math.max(MIN_FONT_PX, px)}px`;
+}
+
+function normalizeFonts<T extends object>(fonts: T): T {
+  const out: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(fonts as Record<string, unknown>)) {
+    out[key] = clampFont(val);
+  }
+  return out as T;
+}
+
 export default function MeterWisePage() {
-  const { fonts, colors, mode } = useTheme();
+  const { fonts: themeFonts, colors, mode } = useTheme();
   const { accessToken } = useAuth();
+
+  // Every fonts.xs / fonts.sm ... below is automatically at least MIN_FONT_PX,
+  // even when the Compact text size is selected.
+  const fonts = useMemo(() => normalizeFonts(themeFonts), [themeFonts]);
 
   const [machines, setMachines] = useState<MachineOption[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -237,14 +264,9 @@ export default function MeterWisePage() {
       <WifiOff className={`${size} shrink-0`} />
     );
 
-  // Reusable 0% -> current% progress line for stat cards
-  const StatProgressLine = ({
-    pct,
-    barColor,
-  }: {
-    pct: number;
-    barColor: string;
-  }) => {
+  // 0% -> current% progress line for the stat cards
+  // (plain render function, not a nested component, so the bar animation is not reset on every refresh)
+  const renderStatProgressLine = (pct: number, barColor: string) => {
     const clamped = Math.min(100, Math.max(0, pct || 0));
     return (
       <div className="pt-2.5 space-y-1">
@@ -255,7 +277,7 @@ export default function MeterWisePage() {
           />
         </div>
         <div
-          style={{ fontSize: "10px", color: colors.textMuted }}
+          style={{ fontSize: "14px", color: colors.textMuted }}
           className="flex items-center justify-between font-bold"
         >
           <span>0%</span>
@@ -265,8 +287,8 @@ export default function MeterWisePage() {
     );
   };
 
-  // Left Bottom Pie Chart: Total Time for Today (Running / Idle / Stopped)
-  const TodayTimePieCard = () => {
+  // Left bottom donut: Total time for today (Running / Idle / Stopped)
+  const renderTodayTimePieCard = () => {
     if (!data) return null;
     const { today, day_config } = data;
     const totalDayMin = Math.max(today.scheduled_min, 1);
@@ -277,43 +299,33 @@ export default function MeterWisePage() {
 
     const runPct = Number(((today.runtime_min / totalDayMin) * 100).toFixed(1));
     const idlePct = Number(((today.powered_idle_min / totalDayMin) * 100).toFixed(1));
-    const stoppedPct = Number(
-      Math.max(0, 100 - runPct - idlePct).toFixed(1)
-    );
+    const stoppedPct = Number(Math.max(0, 100 - runPct - idlePct).toFixed(1));
 
     const slices = [
-      {
-        key: "Running" as const,
-        label: "Running",
-        mins: runMin,
-        pct: runPct,
-        color: "#00d26a",
-      },
-      {
-        key: "Idle" as const,
-        label: "Idle",
-        mins: idleMin,
-        pct: idlePct,
-        color: "#ffca28",
-      },
-      {
-        key: "Stopped" as const,
-        label: "Stopped",
-        mins: stoppedMin,
-        pct: stoppedPct,
-        color: "#ef4444",
-      },
+      { key: "Running" as const, label: "Running", mins: runMin, pct: runPct, color: "#00d26a" },
+      { key: "Idle" as const, label: "Idle", mins: idleMin, pct: idlePct, color: "#ffca28" },
+      { key: "Stopped" as const, label: "Stopped", mins: stoppedMin, pct: stoppedPct, color: "#ef4444" },
     ];
 
-    const size = 186;
-    const strokeWidth = 26;
+    const size = 220;
+    const strokeWidth = 34;
+    const center = size / 2;
     const radius = (size - strokeWidth) / 2;
     const circumference = 2 * Math.PI * radius;
     const activeSlices = slices.filter((s) => s.mins > 0);
     const gapPx = activeSlices.length > 1 ? 2.5 : 0;
-    let cumulative = 0;
 
-    const focused = slices.find((s) => s.key === hoveredSlice);
+    // Start position (as a fraction of the full circle) of every visible slice
+    let cumulative = 0;
+    const arcs = activeSlices.map((slice) => {
+      const fraction = slice.mins / totalDayMin;
+      const start = cumulative;
+      cumulative += fraction;
+      return { ...slice, fraction, start };
+    });
+
+    // Centre shows Running by default; hovering another slice shows that one instead
+    const focused = slices.find((s) => s.key === (hoveredSlice ?? "Running")) ?? slices[0];
 
     return (
       <div
@@ -331,53 +343,45 @@ export default function MeterWisePage() {
           >
             TODAY&apos;S TIME DISTRIBUTION
           </h2>
-          <span
-            style={{ fontSize: fonts.xs, color: colors.textMuted }}
-            className="font-semibold"
-          >
+          <span style={{ fontSize: fonts.xs, color: colors.textMuted }} className="font-semibold">
             {day_config.shift_name}: {roundMin(today.scheduled_min).toLocaleString()} mins
           </span>
         </div>
 
-        {/* Donut / Pie Graphic */}
+        {/* Donut */}
         <div className="p-5 flex flex-col items-center justify-center gap-5 flex-1">
           <div
             className="relative flex items-center justify-center"
             style={{ width: size, height: size }}
           >
-            <svg width={size} height={size} className="-rotate-90 transform overflow-visible">
+            <svg width={size} height={size} className="overflow-visible">
               <circle
-                cx={size / 2}
-                cy={size / 2}
+                cx={center}
+                cy={center}
                 r={radius}
                 fill="transparent"
                 stroke="rgba(148, 163, 184, 0.15)"
                 strokeWidth={strokeWidth}
               />
-              {activeSlices.map((slice) => {
-                const fraction = slice.mins / totalDayMin;
-                const arcLen = Math.max(0, fraction * circumference - gapPx);
-                const strokeDasharray = `${arcLen} ${circumference}`;
-                const strokeDashoffset = -(cumulative * circumference + gapPx / 2);
-                cumulative += fraction;
 
-                const isHighlighted =
-                  hoveredSlice === null || hoveredSlice === slice.key;
-
+              {arcs.map((arc) => {
+                const arcLen = Math.max(0, arc.fraction * circumference - gapPx);
+                const isHighlighted = hoveredSlice === null || hoveredSlice === arc.key;
                 return (
                   <circle
-                    key={slice.key}
-                    cx={size / 2}
-                    cy={size / 2}
+                    key={arc.key}
+                    cx={center}
+                    cy={center}
                     r={radius}
                     fill="transparent"
-                    stroke={slice.color}
-                    strokeWidth={hoveredSlice === slice.key ? strokeWidth + 4 : strokeWidth}
-                    strokeDasharray={strokeDasharray}
-                    strokeDashoffset={strokeDashoffset}
+                    stroke={arc.color}
+                    strokeWidth={hoveredSlice === arc.key ? strokeWidth + 4 : strokeWidth}
+                    strokeDasharray={`${arcLen} ${circumference}`}
+                    strokeDashoffset={-(arc.start * circumference + gapPx / 2)}
                     strokeLinecap="butt"
                     opacity={isHighlighted ? 1 : 0.28}
-                    onMouseEnter={() => setHoveredSlice(slice.key)}
+                    transform={`rotate(-90 ${center} ${center})`}
+                    onMouseEnter={() => setHoveredSlice(arc.key)}
                     onMouseLeave={() => setHoveredSlice(null)}
                     className="transition-all duration-300 cursor-pointer"
                   />
@@ -385,49 +389,30 @@ export default function MeterWisePage() {
               })}
             </svg>
 
-            {/* Center Label */}
+            {/* Center label */}
             <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-4">
-              {focused ? (
-                <>
-                  <span
-                    style={{ fontSize: fonts.xl, color: focused.color }}
-                    className="font-extrabold leading-none"
-                  >
-                    {focused.pct}%
-                  </span>
-                  <span
-                    style={{ fontSize: "11px", color: colors.textPrimary }}
-                    className="font-extrabold uppercase mt-1"
-                  >
-                    {focused.label}
-                  </span>
-                  <span
-                    style={{ fontSize: "10px", color: colors.textMuted }}
-                    className="font-mono mt-0.5"
-                  >
-                    {focused.mins.toLocaleString()} mins
-                  </span>
-                </>
-              ) : (
-                <>
-                  <span
-                    style={{ fontSize: fonts.xl, color: colors.textPrimary }}
-                    className="font-extrabold leading-none"
-                  >
-                    {roundMin(today.scheduled_min).toLocaleString()}
-                  </span>
-                  <span
-                    style={{ fontSize: "10px", color: colors.textMuted }}
-                    className="font-bold uppercase tracking-wider mt-1"
-                  >
-                    TOTAL MINS
-                  </span>
-                </>
-              )}
+              <span
+                style={{ fontSize: fonts.xl, color: focused.color }}
+                className="font-extrabold leading-none"
+              >
+                {focused.pct}%
+              </span>
+              <span
+                style={{ fontSize: fonts.xs, color: colors.textPrimary }}
+                className="font-extrabold uppercase mt-1"
+              >
+                {focused.label}
+              </span>
+              <span
+                style={{ fontSize: fonts.xs, color: colors.textMuted }}
+                className="font-mono mt-0.5"
+              >
+                {focused.mins.toLocaleString()} mins
+              </span>
             </div>
           </div>
 
-          {/* Interactive Legend Breakdown */}
+          {/* Legend */}
           <div className="w-full grid grid-cols-3 gap-2.5">
             {slices.map((s) => {
               const active = hoveredSlice === s.key;
@@ -455,10 +440,7 @@ export default function MeterWisePage() {
                         {s.label}
                       </span>
                     </span>
-                    <span
-                      style={{ fontSize: fonts.xs, color: s.color }}
-                      className="font-extrabold"
-                    >
+                    <span style={{ fontSize: fonts.xs, color: s.color }} className="font-extrabold">
                       {s.pct}%
                     </span>
                   </div>
@@ -468,7 +450,7 @@ export default function MeterWisePage() {
                   >
                     {s.mins.toLocaleString()}{" "}
                     <span
-                      style={{ fontSize: "10px", color: colors.textMuted }}
+                      style={{ fontSize: fonts.xs, color: colors.textMuted }}
                       className="font-sans font-semibold"
                     >
                       mins
@@ -508,7 +490,6 @@ export default function MeterWisePage() {
         style={{ backgroundColor: colors.bgCard, borderColor: colors.border }}
         className="border rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3"
       >
-        {/* Page Title & Selected Meter Metadata */}
         <div className="flex items-center gap-3 min-w-0">
           <div
             style={{ backgroundColor: `${colors.accent}20`, color: colors.accent }}
@@ -537,7 +518,6 @@ export default function MeterWisePage() {
                 </span>
               )}
             </div>
-            
           </div>
         </div>
 
@@ -568,16 +548,10 @@ export default function MeterWisePage() {
 
             {dropdownOpen && (
               <div
-                style={{
-                  backgroundColor: colors.bgCard,
-                  borderColor: colors.border,
-                }}
+                style={{ backgroundColor: colors.bgCard, borderColor: colors.border }}
                 className="absolute right-0 mt-1.5 w-full rounded-xl border shadow-2xl z-40 overflow-hidden"
               >
-                <div
-                  style={{ borderColor: colors.border }}
-                  className="p-2 border-b relative"
-                >
+                <div style={{ borderColor: colors.border }} className="p-2 border-b relative">
                   <Search
                     style={{ color: colors.textMuted }}
                     className="h-3.5 w-3.5 absolute left-4 top-1/2 -translate-y-1/2"
@@ -615,9 +589,7 @@ export default function MeterWisePage() {
                           type="button"
                           onClick={() => handleSelectMeter(m.machine_id)}
                           style={{
-                            backgroundColor: isCurrent
-                              ? `${colors.accent}20`
-                              : "transparent",
+                            backgroundColor: isCurrent ? `${colors.accent}20` : "transparent",
                             color: isCurrent ? colors.accent : colors.textPrimary,
                             fontSize: fonts.xs,
                           }}
@@ -626,8 +598,8 @@ export default function MeterWisePage() {
                           <div className="truncate">
                             <span>{m.name || `Machine ${m.machine_id}`}</span>
                             <span
-                              style={{ color: colors.textMuted }}
-                              className="ml-2 font-mono text-[11px]"
+                              style={{ color: colors.textMuted, fontSize: fonts.xs }}
+                              className="ml-2 font-mono"
                             >
                               #{m.machine_id} • {m.prefix}
                             </span>
@@ -694,10 +666,7 @@ export default function MeterWisePage() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           {/* 1. LIVE STATUS CARD */}
           <div
-            style={{
-              background: stateStyle.cardBg,
-              borderColor: stateStyle.border,
-            }}
+            style={{ background: stateStyle.cardBg, borderColor: stateStyle.border }}
             className="border rounded-2xl p-4 flex flex-col justify-between"
           >
             <div className="flex items-center justify-between gap-2">
@@ -708,10 +677,7 @@ export default function MeterWisePage() {
                 Status
               </span>
               <span
-                style={{
-                  backgroundColor: stateStyle.bannerBg,
-                  color: stateStyle.bannerText,
-                }}
+                style={{ backgroundColor: stateStyle.bannerBg, color: stateStyle.bannerText }}
                 className="p-1.5 rounded-lg"
               >
                 {stateIcon(machine.state, "h-4 w-4")}
@@ -745,14 +711,8 @@ export default function MeterWisePage() {
               </span>
               <span>
                 Cycle:{" "}
-                <strong
-                  style={{ color: machine.is_running ? "#00e676" : colors.textSecondary }}
-                >
-                  {machine.is_running === null
-                    ? "—"
-                    : machine.is_running
-                    ? "RUN"
-                    : "IDLE"}
+                <strong style={{ color: machine.is_running ? "#00e676" : colors.textSecondary }}>
+                  {machine.is_running === null ? "—" : machine.is_running ? "RUN" : "IDLE"}
                 </strong>
               </span>
             </div>
@@ -778,29 +738,23 @@ export default function MeterWisePage() {
                   >
                     {roundMin(today.uptime_min).toLocaleString()}
                   </span>
-                  <span
-                    style={{ fontSize: fonts.xs, color: colors.textMuted }}
-                    className="font-bold"
-                  >
+                  <span style={{ fontSize: fonts.xs, color: colors.textMuted }} className="font-bold">
                     / {roundMin(today.scheduled_min).toLocaleString()} mins
                   </span>
                 </div>
-                <p
-                  style={{ fontSize: "14px", color: colors.textMuted }}
-                  className="mt-1 font-medium"
-                >
+                <p style={{ fontSize: "14px", color: colors.textMuted }} className="mt-1 font-medium">
                   {formatDuration(Math.round(today.uptime_min * 60))}
                 </p>
               </div>
               <span
                 style={{ backgroundColor: "rgba(59, 130, 246, 0.16)", color: "#3b82f6" }}
-                className="px-2 py-1 rounded-lg font-extrabold text-xs shrink-0 flex items-center gap-1"
+                className="px-2 py-1 rounded-lg font-extrabold text-sm shrink-0 flex items-center gap-1"
               >
                 <Clock className="h-3.5 w-3.5" />
                 {today.uptime_pct}%
               </span>
             </div>
-            <StatProgressLine pct={today.uptime_pct} barColor="#3b82f6" />
+            {renderStatProgressLine(today.uptime_pct, "#3b82f6")}
           </div>
 
           {/* 3. TOTAL RUNTIME TODAY */}
@@ -823,29 +777,23 @@ export default function MeterWisePage() {
                   >
                     {roundMin(today.runtime_min).toLocaleString()}
                   </span>
-                  <span
-                    style={{ fontSize: fonts.xs, color: colors.textMuted }}
-                    className="font-bold"
-                  >
+                  <span style={{ fontSize: fonts.xs, color: colors.textMuted }} className="font-bold">
                     / {roundMin(today.scheduled_min).toLocaleString()} mins
                   </span>
                 </div>
-                <p
-                  style={{ fontSize: "14px", color: colors.textMuted }}
-                  className="mt-1 font-medium"
-                >
+                <p style={{ fontSize: "14px", color: colors.textMuted }} className="mt-1 font-medium">
                   {formatDuration(Math.round(today.runtime_min * 60))}
                 </p>
               </div>
               <span
                 style={{ backgroundColor: "rgba(0, 230, 118, 0.16)", color: "#00e676" }}
-                className="px-2 py-1 rounded-lg font-extrabold text-xs shrink-0 flex items-center gap-1"
+                className="px-2 py-1 rounded-lg font-extrabold text-sm shrink-0 flex items-center gap-1"
               >
                 <Activity className="h-3.5 w-3.5" />
                 {today.runtime_pct}%
               </span>
             </div>
-            <StatProgressLine pct={today.runtime_pct} barColor="#00e676" />
+            {renderStatProgressLine(today.runtime_pct, "#00e676")}
           </div>
 
           {/* 4. TOTAL IDLE TODAY (Day Overall Total - Running) */}
@@ -868,24 +816,23 @@ export default function MeterWisePage() {
                   >
                     {roundMin(today.total_idle_min).toLocaleString()}
                   </span>
-                  <span
-                    style={{ fontSize: fonts.xs, color: colors.textMuted }}
-                    className="font-bold"
-                  >
+                  <span style={{ fontSize: fonts.xs, color: colors.textMuted }} className="font-bold">
                     / {roundMin(today.scheduled_min).toLocaleString()} mins
                   </span>
                 </div>
-                
+                <p style={{ fontSize: "14px", color: colors.textMuted }} className="mt-1 font-medium">
+                  {formatDuration(Math.round(today.total_idle_min * 60))}
+                </p>
               </div>
               <span
                 style={{ backgroundColor: "rgba(255, 202, 40, 0.16)", color: "#ffca28" }}
-                className="px-2 py-1 rounded-lg font-extrabold text-xs shrink-0 flex items-center gap-1"
+                className="px-2 py-1 rounded-lg font-extrabold text-sm shrink-0 flex items-center gap-1"
               >
                 <Hourglass className="h-3.5 w-3.5" />
                 {today.total_idle_pct}%
               </span>
             </div>
-            <StatProgressLine pct={today.total_idle_pct} barColor="#ffca28" />
+            {renderStatProgressLine(today.total_idle_pct, "#ffca28")}
           </div>
 
           {/* 5. THIS MONTH TOTAL RUNNING */}
@@ -908,40 +855,32 @@ export default function MeterWisePage() {
                   >
                     {roundMin(month.runtime_min).toLocaleString()}
                   </span>
-                  <span
-                    style={{ fontSize: fonts.xs, color: colors.textMuted }}
-                    className="font-bold"
-                  >
+                  <span style={{ fontSize: fonts.xs, color: colors.textMuted }} className="font-bold">
                     / {roundMin(month.scheduled_min).toLocaleString()} mins
                   </span>
                 </div>
-                
+                <p style={{ fontSize: "14px", color: colors.textMuted }} className="mt-1 font-medium">
+                  {formatDuration(Math.round(month.runtime_min * 60))}
+                </p>
               </div>
               <span
-                style={{
-                  backgroundColor: `${colors.accent}20`,
-                  color: colors.accent,
-                }}
-                className="px-2 py-1 rounded-lg font-extrabold text-xs shrink-0 flex items-center gap-1"
+                style={{ backgroundColor: `${colors.accent}20`, color: colors.accent }}
+                className="px-2 py-1 rounded-lg font-extrabold text-sm shrink-0 flex items-center gap-1"
               >
                 <Calendar className="h-3.5 w-3.5" />
                 {month.runtime_pct}%
               </span>
             </div>
-            <StatProgressLine pct={month.runtime_pct} barColor={colors.accent} />
+            {renderStatProgressLine(month.runtime_pct, colors.accent)}
           </div>
         </div>
       )}
 
-      {/* BOTTOM ROW: LEFT PIE CHART (TODAY'S TIME) + RIGHT SHIFT-WISE HORIZONTAL BARS */}
+      {/* BOTTOM ROW: LEFT DONUT (TODAY'S TIME) + RIGHT SHIFT-WISE TABLE */}
       {data && (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 items-stretch">
-          {/* LEFT: PIE CHART WITH TOTAL TIME FOR TODAY (RUNNING / IDLE / STOPPED) */}
-          <div className="xl:col-span-5">
-            <TodayTimePieCard />
-          </div>
+          <div className="xl:col-span-5">{renderTodayTimePieCard()}</div>
 
-          {/* RIGHT: DAY & SHIFT SUMMARY TABLE WITH HORIZONTAL EFFICIENCY BARS */}
           <div className="xl:col-span-7">
             <div
               style={{ backgroundColor: colors.bgCard, borderColor: colors.border }}
@@ -957,33 +896,25 @@ export default function MeterWisePage() {
                 >
                   DAY &amp; SHIFT SUMMARY
                 </h2>
-                <span
-                  style={{ fontSize: fonts.xs, color: colors.textMuted }}
-                  className="font-semibold"
-                >
+                <span style={{ fontSize: fonts.xs, color: colors.textMuted }} className="font-semibold">
                   {data.date} • minutes • efficiency = run ÷ shift total
                 </span>
               </div>
 
               <div className="p-4 flex-1">
-                <div
-                  style={{ borderColor: colors.border }}
-                  className="border rounded-xl overflow-x-auto"
-                >
+                <div style={{ borderColor: colors.border }} className="border rounded-xl overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead style={{ backgroundColor: colors.bgSecondary }}>
                       <tr>
-                        {["SHIFT", "TOTAL", "UPTIME", "RUN", "IDLE", "EFFICIENCY"].map(
-                          (header) => (
-                            <th
-                              key={header}
-                              style={{ fontSize: fonts.xs, color: colors.textMuted }}
-                              className="py-3 px-4 font-bold uppercase tracking-wider whitespace-nowrap"
-                            >
-                              {header}
-                            </th>
-                          )
-                        )}
+                        {["SHIFT", "TOTAL", "UPTIME", "RUN", "IDLE", "EFFICIENCY"].map((header) => (
+                          <th
+                            key={header}
+                            style={{ fontSize: fonts.xs, color: colors.textMuted }}
+                            className="py-3 px-4 font-bold uppercase tracking-wider whitespace-nowrap"
+                          >
+                            {header}
+                          </th>
+                        ))}
                       </tr>
                     </thead>
                     <tbody>
@@ -1042,10 +973,7 @@ export default function MeterWisePage() {
                                 <div className="flex items-center gap-3">
                                   <div className="h-2 w-24 rounded-full bg-slate-700/40 overflow-hidden">
                                     <div
-                                      style={{
-                                        width: `${effClamped}%`,
-                                        backgroundColor: "#00e676",
-                                      }}
+                                      style={{ width: `${effClamped}%`, backgroundColor: "#00e676" }}
                                       className="h-full rounded-full transition-all duration-500"
                                     />
                                   </div>
