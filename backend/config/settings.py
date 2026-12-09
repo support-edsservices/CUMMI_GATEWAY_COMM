@@ -164,6 +164,7 @@ def get_cookie_security_params(
 
 
 MACHINE_MASTER_TABLE: str = "MACHINE_MASTER"
+ShiftTable = "ShiftDetails"
 
 HISTORY_DB: str = os.getenv("HISTORY_DB", "MACHINE_HISTORY")
 HISTORY_TABLE_PREFIX: str = "S1N{machine_id}"          # table name = S1N + Machine_ID
