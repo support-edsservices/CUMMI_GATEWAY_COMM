@@ -17,7 +17,7 @@ DB_LOGIN_TIMEOUT_SECONDS: int = 15
 
 # ---------------------------------------------------------------------------
 # Machine master & shift details (read-only)
-# MACHINE_MASTER columns used: Machine_ID, Tag_No, Machine_name, prefix
+# MACHINE_MASTER columns used: Machine_ID, Tag_No, Machine_name, prefix, input
 # ShiftDetails columns used: ID, Shiftname, IsTodayNextDay,
 #   shiftStartTimeHours, shiftStartTimeMinutes, shiftEndTimeHours, shiftEndTimeMinutes
 # ---------------------------------------------------------------------------
@@ -32,6 +32,9 @@ SHIFT_DETAILS_TABLE: str = "ShiftDetails"
 DB_HISTORY: str = "MACHINE_HISTORY"
 HISTORY_TABLE_TEMPLATE: str = "S1N{machine_id}"
 TIMESTAMP_COLUMN: str = "Timestamp"
+HISTORY_STATUS_COLUMN: str = "MachineStatus"
+ON_STATUS_SUFFIX: str = "ON_STATUS"
+RUN_STATUS_SUFFIX: str = "RUN_STATUS"
 ON_TIME_SUFFIX: str = "ON_TIME"
 RUN_TIME_SUFFIX: str = "RUN_TIME"
 TIME_VALUE_IN_SECONDS: float = 1.0
@@ -63,7 +66,10 @@ SOURCE_FILE_TEMPLATE: str = "S1N{tag_no}.json"
 # (20 -> hh:mm:00, hh:mm:20, hh:mm:40). Restart the service after changing it.
 LOG_INTERVAL_SECONDS: int = 120
 
-# True  -> skip a machine when its JSON "status" is not "Online" (avoids storing stale values)
+# A source file older than this is treated as a communication disconnect.
+SOURCE_STALE_AFTER_SECONDS: int = 120
+
+# True  -> skip parameter values when the JSON source is not Online (status is still logged)
 # False -> always store whatever the JSON contains
 LOG_ONLY_WHEN_ONLINE: bool = True
 

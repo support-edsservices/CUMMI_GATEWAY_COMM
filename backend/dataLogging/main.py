@@ -6,8 +6,8 @@ Every LOG_INTERVAL_SECONDS (on exact clock boundaries) it:
   1. Reads the machine list from CUMI_MACHINE_MASTER_GATEWAY.dbo.MACHINE_MASTER
   2. For each machine reads <SOURCE_FOLDER>/S1N{Tag_No}.json
   3. Keeps only the parameters that start with the machine's prefix (e.g. "M01_")
-  4. Stores them as one row, stamped with the rounded timestamp, in
-     <DB_HISTORY>.dbo.S1N{Machine_ID} - the table and any new columns are created automatically.
+  4. Stores the machine state and available parameters as one row, stamped with
+     the rounded timestamp, in <DB_HISTORY>.dbo.S1N{Machine_ID}.
 
 Run from this folder:   python main.py
 """
@@ -32,6 +32,7 @@ from config.settings import (
     DB_GATEWAY,
     DB_HISTORY,
     DB_OPTIMIZER,
+    HISTORY_STATUS_COLUMN,
     HISTORY_TABLE_TEMPLATE,
     LOCAL_TZ,
     LOG_DIR,
@@ -39,8 +40,11 @@ from config.settings import (
     LOG_INTERVAL_SECONDS,
     LOG_ONLY_WHEN_ONLINE,
     MACHINE_MASTER_TABLE,
+    ON_STATUS_SUFFIX,
+    RUN_STATUS_SUFFIX,
     SOURCE_FILE_TEMPLATE,
     SOURCE_FOLDER,
+    SOURCE_STALE_AFTER_SECONDS,
     TIMESTAMP_COLUMN,
 )
 from daywise_aggregator import run_daywise_cycle
@@ -103,7 +107,7 @@ def load_machines() -> list[dict[str, Any]]:
     with db_cursor(database=DB_GATEWAY) as cursor:
         cursor.execute(
             f"""
-            SELECT [Machine_ID], [Tag_No], [Machine_name], [prefix]
+            SELECT [Machine_ID], [Tag_No], [Machine_name], [prefix], [input] AS [input_count]
             FROM dbo.[{MACHINE_MASTER_TABLE}]
             ORDER BY [Machine_ID];
             """
@@ -113,6 +117,17 @@ def load_machines() -> list[dict[str, Any]]:
     machines: list[dict[str, Any]] = []
     for row in rows:
         prefix = (row.prefix or "").strip()
+        try:
+            input_count = int(row.input_count)
+        except (TypeError, ValueError):
+            input_count = 0
+        if input_count not in (1, 2):
+            log.warning(
+                "Machine_ID %s skipped: input must be 1 or 2 in %s.",
+                row.Machine_ID,
+                MACHINE_MASTER_TABLE,
+            )
+            continue
         if row.Tag_No is None or not prefix:
             log.warning(
                 "Machine_ID %s skipped: Tag_No or prefix is empty in %s.",
@@ -126,35 +141,36 @@ def load_machines() -> list[dict[str, Any]]:
                 "tag_no": int(row.Tag_No),
                 "name": (row.Machine_name or "").strip(),
                 "prefix": prefix,
+                "input_count": input_count,
             }
         )
     return machines
 
 
-def read_source(tag_no: int) -> dict[str, Any] | None:
-    """Reads S1N{tag_no}.json (falls back to the same name without extension)."""
+def read_source(tag_no: int) -> tuple[dict[str, Any] | None, float | None]:
+    """Reads S1N{tag_no}.json and returns its modification time."""
     primary = SOURCE_FOLDER / SOURCE_FILE_TEMPLATE.format(tag_no=tag_no)
     path = primary
     if not path.exists() and path.suffix:
         path = path.with_suffix("")
     if not path.exists():
         log.warning("Source file not found for Tag_No %s: %s", tag_no, primary)
-        return None
+        return None, None
 
     for attempt in range(3):  # the file may be mid-write by the gateway program
         try:
             with open(path, "r", encoding="utf-8-sig") as fh:
                 data = json.load(fh)
             if isinstance(data, dict):
-                return data
+                return data, path.stat().st_mtime
             log.warning("%s does not contain a JSON object.", path.name)
-            return None
+            return None, None
         except (json.JSONDecodeError, OSError) as exc:
             if attempt == 2:
                 log.warning("Could not read %s: %s", path.name, exc)
-                return None
+                return None, None
             time.sleep(0.2)
-    return None
+    return None, None
 
 
 def to_float(value: Any) -> float | None:
@@ -187,6 +203,33 @@ def extract_parameters(data: dict[str, Any], prefix: str) -> dict[str, float | N
     return result
 
 
+def derive_machine_status(
+    source_connected: bool,
+    prefix: str,
+    values: dict[str, float | None],
+    input_count: int,
+) -> str:
+    """Maps source connectivity and configured ON/RUN inputs to the stored state."""
+    if not source_connected:
+        return "Disconnected"
+
+    normalized_values = {key.upper(): value for key, value in values.items()}
+    on_status = to_float(normalized_values.get(f"{prefix}_{ON_STATUS_SUFFIX}".upper()))
+    run_status = to_float(normalized_values.get(f"{prefix}_{RUN_STATUS_SUFFIX}".upper()))
+
+    if input_count == 1:
+        single_status = run_status if run_status is not None else on_status
+        if single_status is None:
+            return "Disconnected"
+        return "Running" if single_status == 1 else "Stopped"
+
+    if input_count != 2 or on_status is None or run_status is None:
+        return "Disconnected"
+    if on_status != 1:
+        return "Stopped"
+    return "Running" if run_status == 1 else "Idle"
+
+
 # ---------------------------------------------------------------------------
 # Storage
 # ---------------------------------------------------------------------------
@@ -210,12 +253,19 @@ def sync_schema(cursor: Any, table: str, columns: list[str]) -> None:
             f"""
             IF OBJECT_ID(N'dbo.[{table}]', N'U') IS NULL
                 CREATE TABLE dbo.[{table}] (
-                    [{TIMESTAMP_COLUMN}] DATETIME2(0) NOT NULL PRIMARY KEY
+                    [{TIMESTAMP_COLUMN}] DATETIME2(0) NOT NULL PRIMARY KEY,
+                    [{HISTORY_STATUS_COLUMN}] VARCHAR(20) NULL
                 );
             """
         )
         known = _load_columns(cursor, table)
         _schema_cache[table] = known
+
+    if HISTORY_STATUS_COLUMN.lower() not in known:
+        cursor.execute(
+            f"ALTER TABLE dbo.[{table}] ADD [{HISTORY_STATUS_COLUMN}] VARCHAR(20) NULL;"
+        )
+        known.add(HISTORY_STATUS_COLUMN.lower())
 
     missing = [c for c in columns if c.lower() not in known]
     if missing:
@@ -232,25 +282,55 @@ def log_machine(machine: dict[str, Any], ts: datetime) -> bool:
     """Stores one row for the machine. Returns True if a row was written (or already existed)."""
     label = f"{machine['name'] or 'Machine'} (ID {machine['machine_id']}, Tag {machine['tag_no']})"
 
-    data = read_source(machine["tag_no"])
-    if data is None:
-        return False
+    data, modified_at = read_source(machine["tag_no"])
+    source_status_online = (
+        data is not None
+        and str(data.get("status") or "").strip().lower() == "online"
+    )
+    source_age_seconds = (
+        max(0.0, time.time() - modified_at)
+        if modified_at is not None
+        else None
+    )
+    source_connected = (
+        source_status_online
+        and source_age_seconds is not None
+        and source_age_seconds <= SOURCE_STALE_AFTER_SECONDS
+    )
+    if data is not None and LOG_ONLY_WHEN_ONLINE and not source_connected:
+        log.warning(
+            "%s source is offline or stale (status='%s', age=%s); storing status without parameter values.",
+            label,
+            data.get("status"),
+            int(source_age_seconds) if source_age_seconds is not None else "unknown",
+        )
 
-    if LOG_ONLY_WHEN_ONLINE:
-        status = str(data.get("status") or "").strip().lower()
-        if status != "online":
-            log.warning("%s skipped: source status is '%s'.", label, data.get("status"))
-            return False
-
-    values = extract_parameters(data, machine["prefix"])
-    if not values:
-        log.warning("%s skipped: no parameters start with '%s_'.", label, machine["prefix"])
-        return False
+    values = (
+        extract_parameters(data, machine["prefix"])
+        if data is not None and (source_connected or not LOG_ONLY_WHEN_ONLINE)
+        else {}
+    )
+    machine_status = derive_machine_status(
+        source_connected,
+        machine["prefix"],
+        values,
+        machine["input_count"],
+    )
+    if source_connected and not values:
+        log.warning(
+            "%s has no parameter values for this sample; storing status '%s'.",
+            label,
+            machine_status,
+        )
 
     table = HISTORY_TABLE_TEMPLATE.format(machine_id=machine["machine_id"])
     columns = list(values.keys())
-    column_sql = ", ".join(f"[{c}]" for c in columns)
-    placeholders = ", ".join("?" for _ in columns)
+    parameter_columns_sql = (
+        ", " + ", ".join(f"[{c}]" for c in columns)
+        if columns
+        else ""
+    )
+    parameter_placeholders = ", " + ", ".join("?" for _ in columns) if columns else ""
 
     try:
         with db_cursor(database=DB_HISTORY) as cursor:
@@ -259,10 +339,11 @@ def log_machine(machine: dict[str, Any], ts: datetime) -> bool:
             cursor.execute(
                 f"""
                 IF NOT EXISTS (SELECT 1 FROM dbo.[{table}] WHERE [{TIMESTAMP_COLUMN}] = ?)
-                    INSERT INTO dbo.[{table}] ([{TIMESTAMP_COLUMN}], {column_sql})
-                    VALUES (?, {placeholders});
+                    INSERT INTO dbo.[{table}]
+                        ([{TIMESTAMP_COLUMN}], [{HISTORY_STATUS_COLUMN}]{parameter_columns_sql})
+                    VALUES (?, ?{parameter_placeholders});
                 """,
-                (ts, ts, *values.values()),
+                (ts, ts, machine_status, *values.values()),
             )
     except Exception:
         _schema_cache.pop(table, None)  # force a schema re-check next cycle

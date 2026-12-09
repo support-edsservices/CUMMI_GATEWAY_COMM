@@ -227,7 +227,7 @@ STATUS_ACTIVE_VALUE: int = 1
 TIME_VALUE_IN_SECONDS: float = 1.0
 
 # History / reports
-HISTORY_SAMPLE_SECONDS: int = 20        # must match LOG_INTERVAL_SECONDS of the datalogging service
+HISTORY_SAMPLE_SECONDS: int = 120        # must match LOG_INTERVAL_SECONDS of the datalogging service
 HISTORY_MAX_RANGE_DAYS: int = 31
 HISTORY_MAX_PAGE_SIZE: int = 500
 TARGET_HOURS_PER_DAY: float = 24.0      # used for availability % and the Target line on the live page

@@ -2,12 +2,10 @@
 """
 Machine Status Timeline routes.
 
-Reads raw logged rows from MACHINE_HISTORY.dbo.S1N{Machine_ID} and converts them into
-merged contiguous timeline segments:
-  - Running      (ON=1, RUN=1)
-  - Idle         (ON=1, RUN=0)
-  - Stopped      (ON=0)
-  - Disconnected (missing samples / polling gap > threshold / table missing)
+Reads raw logged rows from MACHINE_HISTORY.dbo.S1N{Machine_ID} using the
+[MachineStatus] column (Running | Idle | Stopped | Disconnected) and merges
+contiguous samples into timeline segments. Falls back to ON_STATUS / RUN_STATUS
+only if [MachineStatus] is not present on a legacy table.
 """
 
 from datetime import date, datetime, time, timedelta
@@ -35,6 +33,7 @@ from routes.machine.machine_common import (
     derive_state,
     load_machines,
     now_local,
+    to_number,
 )
 
 router = APIRouter(
@@ -44,6 +43,7 @@ router = APIRouter(
 )
 
 TS = HISTORY_TIMESTAMP_COLUMN
+STATUS_COLUMN = "MachineStatus"
 
 
 class TimelineRequest(BaseModel):
@@ -61,10 +61,13 @@ def _table_name(machine_id: int) -> str:
     return table
 
 
-def _resolve_status_columns(
+def _resolve_columns(
     cursor: Any, table: str, prefix: str
-) -> tuple[str | None, str | None] | None:
-    """Returns (on_status_col, run_status_col), or None if the history table does not exist."""
+) -> dict[str, str | None] | None:
+    """
+    Resolves [MachineStatus] (and fallback ON_STATUS / RUN_STATUS) for dbo.S1N{machine_id}.
+    Returns None when the history table does not exist yet.
+    """
     cursor.execute(
         """
         SELECT COLUMN_NAME
@@ -76,15 +79,48 @@ def _resolve_status_columns(
     existing = {str(r[0]).lower(): str(r[0]) for r in cursor.fetchall()}
     if TS.lower() not in existing:
         return None
-    on_col = existing.get(f"{prefix}_{MACHINE_FIELDS['on_status']}".lower())
-    run_col = existing.get(f"{prefix}_{MACHINE_FIELDS['run_status']}".lower())
-    return on_col, run_col
+
+    return {
+        "machine_status": existing.get(STATUS_COLUMN.lower()),
+        "on_status": existing.get(f"{prefix}_{MACHINE_FIELDS['on_status']}".lower()),
+        "run_status": existing.get(f"{prefix}_{MACHINE_FIELDS['run_status']}".lower()),
+    }
 
 
 def _col_expr(column: str | None) -> str:
     if not column:
-        return "CAST(NULL AS FLOAT)"
-    return f"CAST([{column.replace(']', ']]')}] AS FLOAT)"
+        return "NULL"
+    return f"[{column.replace(']', ']]')}]"
+
+
+def _normalize_machine_status(
+    raw_status: Any,
+    on_val: Any = None,
+    run_val: Any = None,
+) -> str:
+    """
+    Normalizes [MachineStatus] values ('running', 'idle', 'stopped', 'disconnected')
+    to canonical UI states: Running | Idle | Stopped | Disconnected.
+    """
+    if raw_status is not None:
+        cleaned = str(raw_status).strip().lower()
+        if cleaned in ("running", "run"):
+            return "Running"
+        if cleaned == "idle":
+            return "Idle"
+        if cleaned in ("stopped", "stop", "off"):
+            return "Stopped"
+        if cleaned in ("disconnected", "offline", "disconnect"):
+            return "Disconnected"
+
+    # Fallback if [MachineStatus] is NULL or column didn't exist on older rows
+    on_num = to_number(on_val)
+    run_num = to_number(run_val)
+    if on_num is not None or run_num is not None:
+        state = derive_state(on_num, run_num)
+        return "Disconnected" if state == "Offline" else state
+
+    return "Disconnected"
 
 
 def _get_shift_windows_for_date(target_day: date) -> list[dict[str, Any]]:
@@ -142,22 +178,22 @@ def _resolve_window(payload: TimelineRequest) -> tuple[datetime, datetime]:
     return start, start + timedelta(days=1)
 
 
-def _map_state(on_val: float | None, run_val: float | None) -> str:
-    state = derive_state(on_val, run_val)
-    return "Disconnected" if state == "Offline" else state
-
-
 def _build_machine_timeline(
     cursor: Any,
     machine: dict[str, Any],
     start: datetime,
     end: datetime,
 ) -> dict[str, Any]:
-    """Builds merged Running | Idle | Stopped | Disconnected segments for one machine."""
+    """
+    Builds continuous Running | Idle | Stopped | Disconnected segments across [start, end].
+    Each 2-minute sample carries its state continuously until the next logged sample unless
+    an actual logging outage (> 2.5x sample interval) occurs.
+    """
     now = now_local()
     effective_end = min(end, now)
     total_window_s = max((end - start).total_seconds(), 1.0)
-    gap_threshold_s = max(HISTORY_SAMPLE_SECONDS * 2.5, 45.0)
+    sample_interval_s = max(float(HISTORY_SAMPLE_SECONDS), 120.0)
+    gap_threshold_s = sample_interval_s * 2.5  # 300s (5 mins) for 2-minute logging
 
     summary = {"Running": 0.0, "Idle": 0.0, "Stopped": 0.0, "Disconnected": 0.0}
 
@@ -172,7 +208,7 @@ def _build_machine_timeline(
         }
 
     table = _table_name(machine["machine_id"])
-    cols = _resolve_status_columns(cursor, table, machine["prefix"])
+    cols = _resolve_columns(cursor, table, machine["prefix"])
 
     def full_disconnected() -> dict[str, Any]:
         dur = (effective_end - start).total_seconds()
@@ -196,12 +232,31 @@ def _build_machine_timeline(
     if cols is None:
         return full_disconnected()
 
-    on_col, run_col = cols
+    status_expr = _col_expr(cols["machine_status"])
+    on_expr = _col_expr(cols["on_status"])
+    run_expr = _col_expr(cols["run_status"])
+
+    # Include the last sample right before `start` so the state at shift start is known
+    cursor.execute(
+        f"""
+        SELECT TOP 1 [{TS}] AS ts,
+               {status_expr} AS machine_status,
+               {on_expr}     AS on_status,
+               {run_expr}    AS run_status
+        FROM dbo.[{table}]
+        WHERE [{TS}] >= ? AND [{TS}] < ?
+        ORDER BY [{TS}] DESC;
+        """,
+        (start - timedelta(seconds=gap_threshold_s), start),
+    )
+    prev_row = cursor.fetchone()
+
     cursor.execute(
         f"""
         SELECT [{TS}] AS ts,
-               {_col_expr(on_col)}  AS on_status,
-               {_col_expr(run_col)} AS run_status
+               {status_expr} AS machine_status,
+               {on_expr}     AS on_status,
+               {run_expr}    AS run_status
         FROM dbo.[{table}]
         WHERE [{TS}] >= ? AND [{TS}] <= ?
         ORDER BY [{TS}] ASC;
@@ -209,20 +264,45 @@ def _build_machine_timeline(
         (start, effective_end),
     )
     rows = cursor.fetchall()
-    if not rows:
+
+    if not rows and not prev_row:
         return full_disconnected()
 
     raw_blocks: list[tuple[datetime, datetime, str]] = []
 
-    first_ts: datetime = rows[0].ts
-    if (first_ts - start).total_seconds() > gap_threshold_s:
-        raw_blocks.append((start, first_ts, "Disconnected"))
-    elif first_ts > start:
-        raw_blocks.append((start, first_ts, _map_state(rows[0].on_status, rows[0].run_status)))
+    # Handle start of window -> first sample in window
+    if rows:
+        first_ts: datetime = rows[0].ts
+        first_state = _normalize_machine_status(
+            rows[0].machine_status, rows[0].on_status, rows[0].run_status
+        )
+        if first_ts > start:
+            if prev_row is not None and (first_ts - prev_row.ts).total_seconds() <= gap_threshold_s:
+                prev_state = _normalize_machine_status(
+                    prev_row.machine_status, prev_row.on_status, prev_row.run_status
+                )
+                raw_blocks.append((start, first_ts, prev_state))
+            elif (first_ts - start).total_seconds() <= gap_threshold_s:
+                raw_blocks.append((start, first_ts, first_state))
+            else:
+                raw_blocks.append((start, first_ts, "Disconnected"))
+    elif prev_row is not None:
+        # Only a prior boundary sample exists within threshold
+        prev_state = _normalize_machine_status(
+            prev_row.machine_status, prev_row.on_status, prev_row.run_status
+        )
+        hold_end = min(prev_row.ts + timedelta(seconds=sample_interval_s), effective_end)
+        if hold_end > start:
+            raw_blocks.append((start, hold_end, prev_state))
+        if effective_end > hold_end:
+            raw_blocks.append((hold_end, effective_end, "Disconnected"))
 
+    # Span each sample continuously to the next sample
     for idx, r in enumerate(rows):
         cur_ts: datetime = r.ts
-        cur_state = _map_state(r.on_status, r.run_status)
+        cur_state = _normalize_machine_status(
+            r.machine_status, r.on_status, r.run_status
+        )
         nxt_ts: datetime = rows[idx + 1].ts if idx + 1 < len(rows) else effective_end
         delta_s = (nxt_ts - cur_ts).total_seconds()
 
@@ -230,14 +310,17 @@ def _build_machine_timeline(
             continue
 
         if delta_s > gap_threshold_s:
-            hold_end = min(cur_ts + timedelta(seconds=HISTORY_SAMPLE_SECONDS), nxt_ts)
+            # Hold the logged state for one full 2-minute logging period, then Disconnected
+            hold_end = min(cur_ts + timedelta(seconds=sample_interval_s), nxt_ts)
             if hold_end > cur_ts:
                 raw_blocks.append((cur_ts, hold_end, cur_state))
             if nxt_ts > hold_end:
                 raw_blocks.append((hold_end, nxt_ts, "Disconnected"))
         else:
+            # Continuous solid bar across the entire 2-minute interval
             raw_blocks.append((cur_ts, nxt_ts, cur_state))
 
+    # Merge adjacent blocks with identical state
     merged: list[dict[str, Any]] = []
     for b_start, b_end, b_state in raw_blocks:
         dur = (b_end - b_start).total_seconds()
@@ -265,7 +348,6 @@ def _build_machine_timeline(
         "segments": merged,
         "summary_s": {k: round(v, 1) for k, v in summary.items()},
     }
-
 
 # ---------------------------------------------------------------------------
 # Endpoints
@@ -311,7 +393,7 @@ def timeline_shift_windows(
 
 @router.post("/segments")
 def timeline_segments(payload: TimelineRequest) -> dict[str, Any]:
-    """Returns merged Running / Idle / Stopped / Disconnected segments from S1N{Machine_ID}."""
+    """Returns merged Running / Idle / Stopped / Disconnected segments from [MachineStatus]."""
     start, end = _resolve_window(payload)
     try:
         machines = load_machines()

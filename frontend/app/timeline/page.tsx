@@ -444,7 +444,7 @@ export default function MachineTimelinePage() {
         ];
 
   return (
-    <div className="w-full space-y-3 select-none">
+    <div className="w-full space-y-3">
       {/* TOP FILTER & SHIFT HEADER BAR */}
       <div
         style={{ backgroundColor: colors.bgCard, borderColor: colors.border }}
@@ -465,9 +465,7 @@ export default function MachineTimelinePage() {
             >
               Machine Status Timeline
             </h1>
-            <p style={{ fontSize: "11px", color: colors.textMuted }}>
-              History Log • Running, Idle, Stopped &amp; Disconnected
-            </p>
+            
           </div>
         </div>
 
@@ -576,15 +574,15 @@ export default function MachineTimelinePage() {
       )}
 
       {/* MAIN SPLIT WORKSPACE: LEFT MACHINE SIDEBAR + RIGHT TIMELINE CANVAS */}
-      <div className="flex flex-col lg:flex-row gap-3 items-stretch">
+      <div className="flex flex-col lg:flex-row gap-2.5 items-stretch w-full">
         {/* LEFT SIDEBAR: MACHINE CHECKBOX LIST */}
         {sidebarOpen && (
           <aside
             style={{ backgroundColor: colors.bgCard, borderColor: colors.border }}
-            className="w-full lg:w-[270px] shrink-0 border rounded-2xl p-3 flex flex-col gap-2.5 max-h-[680px]"
+            className="w-full lg:w-[225px] shrink-0 border rounded-2xl p-2.5 flex flex-col gap-2.5 max-h-[760px]"
           >
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 <span
                   style={{ fontSize: fonts.xs, color: colors.textPrimary }}
                   className="font-extrabold uppercase tracking-wider"
@@ -595,11 +593,11 @@ export default function MachineTimelinePage() {
                   style={{
                     backgroundColor: `${colors.accent}20`,
                     color: colors.accent,
-                    fontSize: "11px",
+                    fontSize: "10px",
                   }}
-                  className="px-2 py-0.5 rounded-full font-extrabold"
+                  className="px-1.5 py-0.5 rounded-full font-extrabold"
                 >
-                  {selectedIds.length}/{machines.length} selected
+                  {selectedIds.length}/{machines.length}
                 </span>
               </div>
               <button
@@ -640,10 +638,10 @@ export default function MachineTimelinePage() {
                   onChange={(e) => setMultiSelect(e.target.checked)}
                   className="rounded accent-blue-500 cursor-pointer"
                 />
-                <span>Multi-select mode</span>
+                <span>Multi-select</span>
               </label>
 
-              <div className="flex items-center gap-2" style={{ fontSize: "11px" }}>
+              <div className="flex items-center gap-1.5" style={{ fontSize: "11px" }}>
                 <button
                   onClick={() => setSelectedIds(machines.map((m) => m.machine_id))}
                   style={{ color: colors.accent }}
@@ -673,9 +671,9 @@ export default function MachineTimelinePage() {
                       backgroundColor: checked ? `${colors.accent}18` : colors.bgPrimary,
                       borderColor: checked ? colors.accent : colors.border,
                     }}
-                    className="flex items-center justify-between px-3 py-2 rounded-xl border cursor-pointer transition-colors"
+                    className="flex items-center justify-between px-2.5 py-2 rounded-xl border cursor-pointer transition-colors"
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex items-center gap-2 min-w-0">
                       <input
                         type="checkbox"
                         checked={checked}
@@ -708,7 +706,7 @@ export default function MachineTimelinePage() {
         {/* RIGHT TIMELINE GRAPH PANEL */}
         <section
           style={{ backgroundColor: colors.bgCard, borderColor: colors.border }}
-          className="flex-1 min-w-0 border rounded-2xl p-4 flex flex-col justify-between gap-3"
+          className="flex-1 min-w-0 w-full border rounded-2xl p-3.5 flex flex-col justify-between gap-3"
         >
           {/* Graph Header: Title + Status Legend + Zoom Toolbar */}
           <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -831,14 +829,10 @@ export default function MachineTimelinePage() {
             </div>
           </div>
 
-          <p style={{ fontSize: "11px", color: colors.textMuted }}>
-            Scroll wheel to zoom • Drag to pan • Double-click to zoom in
-          </p>
-
           {/* TIMELINE CANVAS */}
           <div
             style={{ backgroundColor: colors.bgPrimary, borderColor: colors.border }}
-            className="border rounded-xl p-4 overflow-hidden relative"
+            className="w-full border rounded-xl px-3 py-4 overflow-hidden relative"
           >
             {/* Axis Top Labels */}
             <div className="flex items-center justify-between mb-3">
@@ -871,14 +865,14 @@ export default function MachineTimelinePage() {
                 Select one or more machines from the left panel and click Submit.
               </div>
             ) : (
-              <div className="flex">
+              <div className="flex w-full">
                 {/* Y-Axis Machine Name Column */}
-                <div className="w-[140px] sm:w-[165px] shrink-0 pr-3 flex flex-col justify-between">
-                  <div className="space-y-5 py-2">
+                <div className="w-[115px] sm:w-[130px] shrink-0 pr-2.5 flex flex-col justify-between">
+                  <div className="space-y-4 py-2">
                     {timelines.map((m) => (
                       <div
                         key={m.machine_id}
-                        className="h-9 flex flex-col justify-center"
+                        className="h-14 flex flex-col justify-center"
                         title={m.name}
                       >
                         <span
@@ -911,7 +905,7 @@ export default function MachineTimelinePage() {
                     setHoverInfo(null);
                   }}
                   onDoubleClick={() => applyZoomFactor(0.5, 0.5)}
-                  className="flex-1 min-w-0 relative cursor-grab active:cursor-grabbing"
+                  className="flex-1 min-w-0 w-full relative cursor-grab active:cursor-grabbing select-none"
                 >
                   {/* Vertical Grid Lines */}
                   <div className="absolute inset-0 bottom-9 pointer-events-none">
@@ -928,11 +922,11 @@ export default function MachineTimelinePage() {
                   </div>
 
                   {/* Machine Horizontal Swimlanes */}
-                  <div className="space-y-5 py-2 relative z-10">
+                  <div className="space-y-4 py-2 relative z-10 w-full">
                     {timelines.map((m) => (
                       <div
                         key={m.machine_id}
-                        className="h-9 w-full relative flex items-center"
+                        className="h-14 w-full relative flex items-center"
                       >
                         {/* Baseline dashed track */}
                         <div
@@ -941,7 +935,7 @@ export default function MachineTimelinePage() {
                         />
 
                         {/* Timeline Status Bars */}
-                        <div className="w-full h-7 relative rounded overflow-hidden bg-slate-800/30">
+                        <div className="w-full h-11 relative rounded-md overflow-hidden bg-slate-800/30">
                           {m.segments.map((seg, i) => {
                             const sMs = parseTs(seg.start);
                             const eMs = parseTs(seg.end);
@@ -992,7 +986,7 @@ export default function MachineTimelinePage() {
                   {/* X-Axis Timestamp Labels */}
                   <div
                     style={{ borderColor: colors.border }}
-                    className="h-9 border-t relative mt-1"
+                    className="h-9 border-t relative mt-1 w-full"
                   >
                     {axisTicks.map((t, idx) => (
                       <div
