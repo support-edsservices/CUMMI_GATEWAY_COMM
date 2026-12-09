@@ -243,6 +243,40 @@ def load_daywise(day: date) -> dict[int, dict[int, tuple[float, float]]]:
     return data
 
 
+def load_daywise_range(
+    d_from: date, d_to: date, shift_type: int
+) -> dict[int, dict[date, tuple[float, float]]]:
+    """
+    {Machine_ID: {date: (uptime_seconds, runtime_seconds)}} for ONE shiftType over a date range.
+    MAX() per (machine, date) protects against duplicate rows (the table has no unique key).
+    """
+    if not SAFE_IDENT.match(DAYWISE_TABLE):
+        raise ValueError(f"Unsafe daywise table name: {DAYWISE_TABLE!r}")
+
+    with db_cursor(database=DB_OPTIMIZER) as cursor:
+        cursor.execute(
+            f"""
+            SELECT [Machine_ID]   AS machine_id,
+                   [Date]         AS report_date,
+                   MAX([Uptime])  AS uptime_s,
+                   MAX([runtime]) AS runtime_s
+            FROM dbo.[{DAYWISE_TABLE}]
+            WHERE [Date] >= ? AND [Date] <= ? AND [shiftType] = ?
+            GROUP BY [Machine_ID], [Date];
+            """,
+            (d_from, d_to, shift_type),
+        )
+        rows = cursor.fetchall()
+
+    data: dict[int, dict[date, tuple[float, float]]] = {}
+    for r in rows:
+        if r.machine_id is None or r.report_date is None:
+            continue
+        day = r.report_date.date() if isinstance(r.report_date, datetime) else r.report_date
+        data.setdefault(int(r.machine_id), {})[day] = (float(r.uptime_s or 0), float(r.runtime_s or 0))
+    return data
+
+
 _shift_rows_cache: tuple[float, list[dict[str, Any]]] | None = None
 
 
@@ -287,15 +321,19 @@ def _load_shift_rows() -> list[dict[str, Any]]:
     return rows
 
 
-def load_shift_windows(day: date, now: datetime | None = None) -> dict[int, float]:
+def load_shift_windows(
+    day: date, now: datetime | None = None, basis: str | None = None
+) -> dict[int, float]:
     """
     {shiftType: scheduled minutes} for `day`, from ShiftDetails.
       Day Overall 00:00 -> 00:00 NextDay = 1440 min (24 h)
-    SHIFT_EFFICIENCY_BASIS='elapsed' counts only the part of the shift that has already passed.
+    SHIFT_EFFICIENCY_BASIS='elapsed' counts only the part of the shift that has already passed;
+    pass basis='full' to always get the whole shift length (used by the history reports).
     Shifts that are not configured, not mapped, or whose end is not after the start are left out
     (the caller then falls back to uptime for them).
     """
     now = now or now_local()
+    basis = (basis or SHIFT_EFFICIENCY_BASIS).lower()
     by_name = {_norm_shift_name(n): t for t, n in SHIFT_TYPES.items()}
     windows: dict[int, float] = {}
     for r in _load_shift_rows():
@@ -307,7 +345,7 @@ def load_shift_windows(day: date, now: datetime | None = None) -> dict[int, floa
         end = datetime.combine(end_day, dtime(r["eh"] % 24, r["em"] % 60))
         if end <= start:
             continue
-        if SHIFT_EFFICIENCY_BASIS == "elapsed":
+        if basis == "elapsed":
             end = min(end, now)
         windows[shift_type] = max((end - start).total_seconds() / 60.0, 0.0)
     return windows

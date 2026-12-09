@@ -6,6 +6,11 @@ ON_TIME / RUN_TIME / ON_COUNT / RUN_COUNT are running counters. Each period tota
 the positive steps between consecutive rows, and a counter that drops (daily reset) restarts from
 its new value - so it is correct whether the counters reset every midnight or keep accumulating.
 Status durations (running / idle / stopped) are counted from the logged samples.
+
+The /daywise/... endpoints at the bottom read MachineOptimizer.dbo.MachineDataDayWise instead
+(one row per machine, day and shift; Uptime / runtime in seconds). They return minutes, and every
+percentage is taken against the scheduled total time of the selected shift from ShiftDetails
+(Day Overall = 24 h per day), multiplied by the number of days in the range.
 """
 
 from datetime import date, datetime, time, timedelta
@@ -15,6 +20,7 @@ from fastapi import APIRouter, HTTPException, Query
 
 from config.db_config import db_cursor
 from config.settings import (
+    DAY_OVERALL_SHIFT_TYPE,
     HISTORY_DB,
     HISTORY_MAX_PAGE_SIZE,
     HISTORY_MAX_RANGE_DAYS,
@@ -22,6 +28,7 @@ from config.settings import (
     HISTORY_TABLE_PREFIX,
     HISTORY_TIMESTAMP_COLUMN,
     MACHINE_FIELDS,
+    SHIFT_TYPES,
     STATUS_ACTIVE_VALUE,
     TARGET_HOURS_PER_DAY,
     TIME_VALUE_IN_SECONDS,
@@ -31,8 +38,11 @@ from routes.machine.machine_common import (
     SAFE_IDENT,
     derive_state,
     is_active,
+    load_daywise_range,
     load_machines,
+    load_shift_windows,
     now_local,
+    seconds_to_minutes,
     utilization_pct,
 )
 
@@ -360,3 +370,134 @@ def history_records(
             }
         )
     return {"page": page, "page_size": page_size, "total": total, "records": records}
+
+
+# ---------------------------------------------------------------------------
+# Daywise report (MachineOptimizer.dbo.MachineDataDayWise) - day / shift based
+# ---------------------------------------------------------------------------
+def _report_row(uptime_s: float, run_s: float, window_min: float) -> dict[str, Any]:
+    """Minutes plus each value as a percentage of the shift's total time (window_min)."""
+    up = (uptime_s or 0.0) / 60.0
+    run = (run_s or 0.0) / 60.0
+    idle = max(up - run, 0.0)
+
+    def pct(minutes: float) -> float:
+        return round(min(100.0, minutes / window_min * 100.0), 1) if window_min > 0 else 0.0
+
+    return {
+        "uptime_min": seconds_to_minutes(uptime_s),
+        "runtime_min": seconds_to_minutes(run_s),
+        "idle_min": round(idle, 1),
+        "uptime_pct": pct(up),
+        "run_pct": pct(run),
+        "idle_pct": pct(idle),
+    }
+
+
+def _shift_context(shift_type: int, first_day: date) -> tuple[float, list[dict[str, Any]]]:
+    """(scheduled minutes per day for the shift, list of configured shifts for the dropdown)."""
+    if shift_type not in SHIFT_TYPES:
+        raise HTTPException(status_code=400, detail=f"Unknown shift_type {shift_type}.")
+    try:
+        windows = load_shift_windows(first_day, basis="full")
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Could not read Shift Details: {exc}")
+    per_day = windows.get(shift_type, TARGET_HOURS_PER_DAY * 60.0)
+    available = [
+        {"shift_type": t, "name": SHIFT_TYPES[t], "scheduled_min": round(windows[t], 1)}
+        for t in sorted(windows)
+    ]
+    return per_day, available
+
+
+@router.get("/daywise/overview")
+def daywise_overview(
+    date_from: str | None = Query(None, description="YYYY-MM-DD (default today)"),
+    date_to: str | None = Query(None, description="YYYY-MM-DD (default = date_from)"),
+    shift_type: int = Query(DAY_OVERALL_SHIFT_TYPE, ge=1, le=5),
+) -> dict[str, Any]:
+    """Uptime / run / idle of every machine for the selected shift over the selected dates."""
+    d_from, d_to, _, _, days = parse_range(date_from, date_to)
+    per_day, available = _shift_context(shift_type, d_from)
+    try:
+        machines = load_machines()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Could not read Machine Master: {exc}")
+    try:
+        data = load_daywise_range(d_from, d_to, shift_type)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Could not read the daywise table: {exc}")
+
+    window_min = per_day * days
+    rows: list[dict[str, Any]] = []
+    for m in machines:
+        per_date = data.get(m["machine_id"], {})
+        rows.append(
+            {
+                "machine_id": m["machine_id"],
+                "name": m["name"],
+                "error": None,
+                "days_with_data": len(per_date),
+                **_report_row(
+                    sum(v[0] for v in per_date.values()),
+                    sum(v[1] for v in per_date.values()),
+                    window_min,
+                ),
+            }
+        )
+
+    return {
+        "date_from": d_from.isoformat(),
+        "date_to": d_to.isoformat(),
+        "days": days,
+        "shift_type": shift_type,
+        "shift_name": SHIFT_TYPES[shift_type],
+        "scheduled_min_per_day": round(per_day, 1),
+        "available_shifts": available,
+        "machines": rows,
+    }
+
+
+@router.get("/daywise/machine/{machine_id}")
+def daywise_machine(
+    machine_id: int,
+    date_from: str | None = Query(None),
+    date_to: str | None = Query(None),
+    shift_type: int = Query(DAY_OVERALL_SHIFT_TYPE, ge=1, le=5),
+) -> dict[str, Any]:
+    """Totals plus one row per day (days without data show zeros) for one machine and shift."""
+    d_from, d_to, _, _, days = parse_range(date_from, date_to)
+    per_day, available = _shift_context(shift_type, d_from)
+    machine = get_machine_or_404(machine_id)
+    try:
+        data = load_daywise_range(d_from, d_to, shift_type)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Could not read the daywise table: {exc}")
+
+    per_date = data.get(machine_id, {})
+    buckets: list[dict[str, Any]] = []
+    day = d_from
+    while day <= d_to:
+        up, run = per_date.get(day, (0.0, 0.0))
+        buckets.append(
+            {"bucket": day.isoformat(), "has_data": day in per_date, **_report_row(up, run, per_day)}
+        )
+        day += timedelta(days=1)
+
+    totals = _report_row(
+        sum(v[0] for v in per_date.values()),
+        sum(v[1] for v in per_date.values()),
+        per_day * days,
+    )
+    return {
+        "machine": machine,
+        "date_from": d_from.isoformat(),
+        "date_to": d_to.isoformat(),
+        "days": days,
+        "shift_type": shift_type,
+        "shift_name": SHIFT_TYPES[shift_type],
+        "scheduled_min_per_day": round(per_day, 1),
+        "available_shifts": available,
+        "totals": totals,
+        "buckets": buckets,
+    }

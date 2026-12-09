@@ -27,7 +27,7 @@ import {
 import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/context/AuthContext";
 import { BASE_URL } from "@/ENUM";
-import { formatCount, formatDuration } from "@/utils/machineFormat";
+import { formatDuration } from "@/utils/machineFormat";
 
 interface MachineOption {
   machine_id: number;
@@ -36,31 +36,42 @@ interface MachineOption {
   prefix: string;
 }
 
-interface Totals {
-  samples: number;
-  on_time_s: number;
-  run_time_s: number;
-  idle_time_s: number;
-  utilization_pct: number;
-  on_count: number;
-  run_count: number;
-  running_s: number;
-  idle_s: number;
-  stopped_s: number;
-  availability_pct?: number;
+// Values come from MachineOptimizer.dbo.MachineDataDayWise (already in minutes). The API works out
+// every percentage against the selected shift's total time (Day Overall = 24h per day).
+interface ReportRow {
+  uptime_min: number;
+  runtime_min: number;
+  idle_min: number;
+  uptime_pct: number;
+  run_pct: number;
+  idle_pct: number;
 }
 
-interface OverviewRow extends Totals {
+interface OverviewRow extends ReportRow {
   machine_id: number;
-  tag_no: number | null;
   name: string;
-  prefix: string;
   error: string | null;
 }
 
-interface BucketRow extends Totals {
+interface BucketRow extends ReportRow {
   bucket: string;
+  has_data: boolean;
 }
+
+interface ShiftOption {
+  shift_type: number;
+  name: string;
+  scheduled_min: number;
+}
+
+const toMetrics = (r: ReportRow) => ({
+  uptimeStr: formatDuration(Math.round(r.uptime_min * 60)),
+  uptimePct: r.uptime_pct,
+  runStr: formatDuration(Math.round(r.runtime_min * 60)),
+  runPct: r.run_pct,
+  idleMins: Math.round(r.idle_min),
+  idlePct: r.idle_pct,
+});
 
 const API = `${BASE_URL}/api/machine-history`;
 const todayStr = () => new Date().toLocaleDateString("en-CA");
@@ -73,14 +84,15 @@ export default function MachineHistoryPage() {
   const [machineId, setMachineId] = useState<string>("all");
   const [dateFrom, setDateFrom] = useState<string>(todayStr());
   const [dateTo, setDateTo] = useState<string>(todayStr());
-  const [group, setGroup] = useState<"day" | "hour">("day");
+  const [shiftType, setShiftType] = useState<string>("1");
+  const [shiftOptions, setShiftOptions] = useState<ShiftOption[]>([]);
   const [viewMode, setViewMode] = useState<"heatmap" | "table" | "chart">("heatmap");
   const [tierFilter, setTierFilter] = useState<"all" | "critical" | "moderate" | "optimal">("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [hoveredTile, setHoveredTile] = useState<string | null>(null);
 
   const [overview, setOverview] = useState<OverviewRow[]>([]);
-  const [totals, setTotals] = useState<Totals | null>(null);
+  const [totals, setTotals] = useState<ReportRow | null>(null);
   const [buckets, setBuckets] = useState<BucketRow[]>([]);
 
   const [isLoading, setIsLoading] = useState(false);
@@ -120,7 +132,7 @@ export default function MachineHistoryPage() {
   useEffect(() => {
     setTierFilter("all");
     setHoveredTile(null);
-  }, [machineId, dateFrom, dateTo, group]);
+  }, [machineId, dateFrom, dateTo, shiftType]);
 
   // Fetch ONLY aggregated summary data (no raw records fetch)
   const load = useCallback(async () => {
@@ -130,13 +142,15 @@ export default function MachineHistoryPage() {
     const range = `date_from=${dateFrom}&date_to=${dateTo}`;
     try {
       if (machineId === "all") {
-        const d = await getJson(`${API}/overview?${range}`);
+        const d = await getJson(`${API}/daywise/overview?${range}&shift_type=${shiftType}`);
         setOverview(d.machines || []);
+        setShiftOptions(d.available_shifts || []);
         setTotals(null);
         setBuckets([]);
       } else {
-        const summary = await getJson(`${API}/machine/${machineId}?${range}&group=${group}`);
+        const summary = await getJson(`${API}/daywise/machine/${machineId}?${range}&shift_type=${shiftType}`);
         setOverview([]);
+        setShiftOptions(summary.available_shifts || []);
         setTotals(summary.totals);
         setBuckets(summary.buckets || []);
       }
@@ -145,84 +159,39 @@ export default function MachineHistoryPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [machineId, dateFrom, dateTo, group, getJson]);
+  }, [machineId, dateFrom, dateTo, shiftType, getJson]);
 
   useEffect(() => {
     load();
   }, [load]);
 
-  // Calculate all percentages directly from Day Overall (24h per day / 1h per hour)
-  const computeMetrics = useCallback((row: Totals, totalWindowSeconds: number) => {
-    const uptimeS = row.on_time_s || 0;
-    const runS = row.run_time_s || 0;
-    const idleS = row.idle_time_s || 0;
-    const idleMins = Math.round(idleS / 60);
-
-    const denom = totalWindowSeconds > 0 ? totalWindowSeconds : 86400;
-
-    const uptimePct = Math.min(100, Number(((uptimeS / denom) * 100).toFixed(1)));
-    const runPct = Math.min(100, Number(((runS / denom) * 100).toFixed(1)));
-    const idlePct = Math.min(100, Number(((idleS / denom) * 100).toFixed(1)));
-
-    return {
-      uptimeStr: formatDuration(uptimeS),
-      uptimePct,
-      runStr: formatDuration(runS),
-      runPct,
-      idleMins,
-      idlePct,
-    };
-  }, []);
-
-  const daysCount = useMemo(() => {
-    if (!dateFrom || !dateTo) return 1;
-    const ms = new Date(dateTo).getTime() - new Date(dateFrom).getTime();
-    return Math.max(1, Math.round(ms / 86400000) + 1);
-  }, [dateFrom, dateTo]);
+  const selectedShiftName =
+    shiftOptions.find((s) => String(s.shift_type) === shiftType)?.name ||
+    (shiftType === "1" ? "Day Overall" : `Shift ${shiftType}`);
 
   const reportItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     if (machineId === "all") {
-      const windowSec = daysCount * 24 * 3600;
       return overview
-        .filter((m) =>
-          (m.name || `Machine ${m.machine_id}`)
-            .toLowerCase()
-            .includes(searchQuery.trim().toLowerCase())
-        )
-        .map((m) => {
-          const metrics = computeMetrics(m, windowSec);
-          return {
-            key: String(m.machine_id),
-            machineId: m.machine_id,
-            title: m.name || `Machine ${m.machine_id}`,
-            subtitle: m.error ? "Error reading history" : `ID ${m.machine_id} • ${m.prefix}`,
-            hasError: Boolean(m.error),
-            onCount: m.on_count,
-            runCount: m.run_count,
-            ...metrics,
-          };
-        });
-    } else {
-      const windowSec = group === "hour" ? 3600 : 86400;
-      return buckets
-        .filter((b) =>
-          b.bucket.toLowerCase().includes(searchQuery.trim().toLowerCase())
-        )
-        .map((b) => {
-          const metrics = computeMetrics(b, windowSec);
-          return {
-            key: b.bucket,
-            machineId: Number(machineId),
-            title: group === "hour" ? b.bucket.slice(5) : b.bucket,
-            subtitle: `${b.samples} samples`,
-            hasError: false,
-            onCount: b.on_count,
-            runCount: b.run_count,
-            ...metrics,
-          };
-        });
+        .filter((m) => (m.name || `Machine ${m.machine_id}`).toLowerCase().includes(q))
+        .map((m) => ({
+          key: String(m.machine_id),
+          machineId: m.machine_id,
+          title: m.name || `Machine ${m.machine_id}`,
+          hasError: Boolean(m.error),
+          ...toMetrics(m),
+        }));
     }
-  }, [machineId, overview, buckets, searchQuery, computeMetrics, daysCount, group]);
+    return buckets
+      .filter((b) => b.bucket.toLowerCase().includes(q))
+      .map((b) => ({
+        key: b.bucket,
+        machineId: Number(machineId),
+        title: b.bucket,
+        hasError: false,
+        ...toMetrics(b),
+      }));
+  }, [machineId, overview, buckets, searchQuery]);
 
   const tierStats = useMemo(() => {
     let critical = 0;
@@ -237,13 +206,15 @@ export default function MachineHistoryPage() {
   }, [reportItems]);
 
   const filteredItems = useMemo(() => {
+    // The tier cards only exist in Heatmap view, so no hidden filter may apply in Table / Chart view
+    const tier = viewMode === "heatmap" ? tierFilter : "all";
     return reportItems.filter((item) => {
-      if (tierFilter === "critical") return item.runPct < 25;
-      if (tierFilter === "moderate") return item.runPct >= 25 && item.runPct < 50;
-      if (tierFilter === "optimal") return item.runPct >= 50;
+      if (tier === "critical") return item.runPct < 25;
+      if (tier === "moderate") return item.runPct >= 25 && item.runPct < 50;
+      if (tier === "optimal") return item.runPct >= 50;
       return true;
     });
-  }, [reportItems, tierFilter]);
+  }, [reportItems, tierFilter, viewMode]);
 
   const getTileColors = (runPct: number) => {
     if (runPct < 25) {
@@ -283,15 +254,13 @@ export default function MachineHistoryPage() {
   const handleExport = () => {
     if (filteredItems.length === 0) return;
     const headers = [
-      machineId === "all" ? "Machine Name" : group === "day" ? "Date" : "Hour",
+      machineId === "all" ? "Machine Name" : "Date",
       "Uptime",
-      "Uptime % (Day Overall)",
+      `Uptime % (${selectedShiftName} total)`,
       "Total Running Time",
-      "Running % (Day Overall)",
+      `Running % (${selectedShiftName} total)`,
       "Idle Minutes",
-      "Idle % (Day Overall)",
-      "On Count",
-      "Run Count",
+      `Idle % (${selectedShiftName} total)`,
     ];
     const rows = filteredItems.map((r) => [
       `"${r.title.replace(/"/g, '""')}"`,
@@ -301,8 +270,6 @@ export default function MachineHistoryPage() {
       `${r.runPct}%`,
       `${r.idleMins} mins`,
       `${r.idlePct}%`,
-      r.onCount,
-      r.runCount,
     ]);
     const csv = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
@@ -323,9 +290,7 @@ export default function MachineHistoryPage() {
       : machineOptions.find((m) => String(m.machine_id) === machineId)?.name ||
         `Machine ${machineId}`;
 
-  const singleTotalsMetrics = totals
-    ? computeMetrics(totals, daysCount * 24 * 3600)
-    : null;
+  const singleTotalsMetrics = totals ? toMetrics(totals) : null;
 
   const inputStyle: React.CSSProperties = {
     backgroundColor: colors.bgPrimary,
@@ -337,7 +302,7 @@ export default function MachineHistoryPage() {
   const Th = ({ children }: { children: React.ReactNode }) => (
     <th
       style={{ fontSize: fonts.xs, color: colors.textMuted }}
-      className="py-3 px-4 font-bold uppercase tracking-wider whitespace-nowrap"
+      className="py-2 px-3 font-bold uppercase tracking-wider whitespace-nowrap"
     >
       {children}
     </th>
@@ -352,7 +317,7 @@ export default function MachineHistoryPage() {
   }) => (
     <td
       style={{ fontSize: fonts.sm, color: colors.textPrimary }}
-      className={`py-3 px-4 whitespace-nowrap ${bold ? "font-bold" : ""}`}
+      className={`py-1.5 px-3 whitespace-nowrap ${bold ? "font-bold" : ""}`}
     >
       {children}
     </td>
@@ -396,7 +361,7 @@ export default function MachineHistoryPage() {
                 className="mt-1"
               >
                 {selectedMachineName} •{" "}
-                {dateFrom === dateTo ? dateFrom : `${dateFrom} to ${dateTo}`} • % calculated from Day Overall
+                {dateFrom === dateTo ? dateFrom : `${dateFrom} to ${dateTo}`} • % of {selectedShiftName} total time
               </p>
             </div>
           </div>
@@ -543,31 +508,22 @@ export default function MachineHistoryPage() {
               />
             </div>
 
-            {machineId !== "all" && (
-              <div
-                style={{
-                  backgroundColor: colors.bgPrimary,
-                  borderColor: colors.border,
-                }}
-                className="inline-flex items-center p-0.5 rounded-xl border"
-              >
-                {(["day", "hour"] as const).map((g) => (
-                  <button
-                    key={g}
-                    onClick={() => setGroup(g)}
-                    style={{
-                      backgroundColor:
-                        group === g ? colors.accent : "transparent",
-                      color: group === g ? "#ffffff" : colors.textSecondary,
-                      fontSize: fonts.xs,
-                    }}
-                    className="px-3 py-1 rounded-lg font-bold capitalize cursor-pointer"
-                  >
-                    By {g}
-                  </button>
-                ))}
-              </div>
-            )}
+            <select
+              value={shiftType}
+              onChange={(e) => setShiftType(e.target.value)}
+              style={inputStyle}
+              title="Shift"
+              className="px-3 py-2 rounded-xl border outline-none cursor-pointer font-semibold"
+            >
+              {(shiftOptions.length > 0
+                ? shiftOptions
+                : [{ shift_type: 1, name: "Day Overall", scheduled_min: 1440 }]
+              ).map((s) => (
+                <option key={s.shift_type} value={String(s.shift_type)}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="relative min-w-[220px] flex-1 sm:flex-initial">
@@ -580,9 +536,7 @@ export default function MachineHistoryPage() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={
-                machineId === "all"
-                  ? "Search Machine Name..."
-                  : `Search ${group}...`
+                machineId === "all" ? "Search Machine Name..." : "Search date..."
               }
               style={inputStyle}
               className="w-full pl-8 pr-3 py-2 rounded-xl border outline-none"
@@ -600,14 +554,15 @@ export default function MachineHistoryPage() {
         </div>
       )}
 
-      {/* 4 FLEET / TIER KPI CARDS */}
+      {/* 4 FLEET / TIER KPI CARDS - Heatmap view only */}
+      {viewMode === "heatmap" && (
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {[
           {
             id: "all" as const,
-            label: machineId === "all" ? "ALL FLEET" : `TOTAL ${group.toUpperCase()}S`,
+            label: machineId === "all" ? "ALL FLEET" : "TOTAL DAYS",
             count: tierStats.total,
-            unit: machineId === "all" ? "Machines" : `${group}s`,
+            unit: machineId === "all" ? "Machines" : "days",
             color: "#3b82f6",
             borderActive: "#3b82f6",
             icon: <Cpu className="h-4 w-4" />,
@@ -686,6 +641,7 @@ export default function MachineHistoryPage() {
           );
         })}
       </div>
+      )}
 
       {/* SINGLE MACHINE AGGREGATE REPORT BANNER */}
       {machineId !== "all" && singleTotalsMetrics && (
@@ -861,10 +817,10 @@ export default function MachineHistoryPage() {
         >
           <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
             <h2 style={{ fontSize: fonts.base, color: colors.textPrimary }} className="font-extrabold">
-              Stacked Bar Chart: Running % vs Idle % (Day Overall)
+              Stacked Bar Chart: Running % vs Idle % ({selectedShiftName})
             </h2>
             <span style={{ fontSize: fonts.xs, color: colors.textMuted }} className="font-semibold">
-              Calculated out of 100% of total period hours
+              Calculated out of 100% of the shift&apos;s total time
             </span>
           </div>
 
@@ -888,7 +844,7 @@ export default function MachineHistoryPage() {
                     domain={[0, 100]}
                     tick={{ fill: colors.textMuted, fontSize: 11 }}
                     label={{
-                      value: "Day Overall (%)",
+                      value: `${selectedShiftName} (%)`,
                       angle: -90,
                       position: "insideLeft",
                       fill: colors.textMuted,
@@ -937,30 +893,28 @@ export default function MachineHistoryPage() {
       {viewMode === "table" && (
         <section
           style={{ backgroundColor: colors.bgCard, borderColor: colors.border }}
-          className="border rounded-2xl p-4"
+          className="border rounded-2xl p-2"
         >
           <div style={{ borderColor: colors.border }} className="border rounded-xl overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead style={{ backgroundColor: colors.bgSecondary }}>
                 <tr>
-                  <Th>{machineId === "all" ? "Machine" : group === "day" ? "Date" : "Hour"}</Th>
+                  <Th>{machineId === "all" ? "Machine" : "Date"}</Th>
                   <Th>Uptime (%)</Th>
                   <Th>Total Running Time (%)</Th>
                   <Th>Idle Minutes (%)</Th>
-                  <Th>On Count</Th>
-                  <Th>Run Count</Th>
                 </tr>
               </thead>
               <tbody>
                 {isLoading && filteredItems.length === 0 ? (
                   <tr>
-                    <td colSpan={6} style={{ fontSize: fonts.sm, color: colors.textMuted }} className="p-8 text-center">
+                    <td colSpan={4} style={{ fontSize: fonts.sm, color: colors.textMuted }} className="p-8 text-center">
                       Loading...
                     </td>
                   </tr>
                 ) : filteredItems.length === 0 ? (
                   <tr>
-                    <td colSpan={6} style={{ fontSize: fonts.sm, color: colors.textMuted }} className="p-8 text-center">
+                    <td colSpan={4} style={{ fontSize: fonts.sm, color: colors.textMuted }} className="p-8 text-center">
                       No report rows found.
                     </td>
                   </tr>
@@ -978,16 +932,15 @@ export default function MachineHistoryPage() {
                           machineId === "all" ? "hover:bg-slate-500/10 cursor-pointer" : ""
                         }`}
                       >
-                        <td className="py-3 px-4 whitespace-nowrap">
-                          <p style={{ fontSize: fonts.sm, color: colors.textPrimary }} className="font-extrabold leading-tight">
+                        <td className="py-1.5 px-3 whitespace-nowrap">
+                          <span style={{ fontSize: fonts.sm, color: colors.textPrimary }} className="font-extrabold">
                             {item.title}
-                          </p>
-                          <p
-                            style={{ fontSize: "11px", color: item.hasError ? "#f43f5e" : colors.textMuted }}
-                            className="font-mono"
-                          >
-                            {item.subtitle}
-                          </p>
+                          </span>
+                          {item.hasError && (
+                            <span style={{ fontSize: "11px" }} className="ml-2 text-rose-400 font-semibold">
+                              error reading data
+                            </span>
+                          )}
                         </td>
 
                         {/* Uptime + % in Same Column */}
@@ -1023,8 +976,6 @@ export default function MachineHistoryPage() {
                           </div>
                         </Td>
 
-                        <Td>{formatCount(item.onCount)}</Td>
-                        <Td>{formatCount(item.runCount)}</Td>
                       </tr>
                     );
                   })
@@ -1034,7 +985,7 @@ export default function MachineHistoryPage() {
           </div>
           {machineId === "all" && (
             <p style={{ fontSize: fonts.xs, color: colors.textMuted }} className="mt-2">
-              Click a machine row to view its {group}-by-{group} report summary.
+              Click a machine row to view its day-by-day report.
             </p>
           )}
         </section>

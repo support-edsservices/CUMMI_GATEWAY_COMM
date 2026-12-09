@@ -15,7 +15,6 @@ import {
   Clock,
   Activity,
   ArrowLeft,
-  Info,
 } from "lucide-react";
 import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/context/AuthContext";
@@ -470,9 +469,7 @@ export default function MachineLiveStatusPage() {
             <h1 style={{ fontSize: fonts.xl, color: colors.textPrimary }} className="font-extrabold leading-none">
               Live Machine Status
             </h1>
-            <p style={{ fontSize: fonts.xs, color: colors.textMuted }} className="mt-1">
-              {generatedAt ? `Last refresh ${generatedAt}` : "—"} • auto-refresh every {POLL_INTERVAL_MS / 1000}s
-            </p>
+          
           </div>
         </div>
 
@@ -683,13 +680,6 @@ export default function MachineLiveStatusPage() {
         const utilClamped = Math.min(100, Math.max(0, day.utilization_pct || 0));
         const gaugeOffset = gaugeCirc - (utilClamped / 100) * gaugeCirc;
 
-        // Pair Extra Information parameters into rows of 2 items (4 columns: Param 1 | Val 1 | Param 2 | Val 2)
-        const paramEntries = Object.entries(selected.parameters || {});
-        const pairedParams: Array<[[string, number | string | null], [string, number | string | null] | null]> = [];
-        for (let i = 0; i < paramEntries.length; i += 2) {
-          pairedParams.push([paramEntries[i], paramEntries[i + 1] ?? null]);
-        }
-
         return (
           <div
             style={{ backgroundColor: colors.bgPrimary }}
@@ -756,7 +746,7 @@ export default function MachineLiveStatusPage() {
               </div>
             </div>
 
-            {/* Full-Page Body: Left Graphical Status | Right Extra Information (2-Column Table) */}
+            {/* Full-Page Body: Left Graphical Status | Right Day & Shift Run Status */}
             <div className="flex-1 overflow-y-auto p-4 sm:p-6">
               <div className="max-w-[1600px] mx-auto grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
                 {/* LEFT SIDE: GRAPHICAL STATUS & METRICS (6 Cols) */}
@@ -906,7 +896,10 @@ export default function MachineLiveStatusPage() {
                       </div>
                     ))}
                   </div>
+                </div>
 
+                {/* RIGHT SIDE: DAY & SHIFT RUN STATUS (6 Cols) */}
+                <div className="xl:col-span-6">
                   {/* DAY & SHIFT SUMMARY (MachineOptimizer.dbo.MachineDataDayWise) - run compared with uptime */}
                   <div
                     style={{ backgroundColor: colors.bgCard, borderColor: colors.border }}
@@ -1001,96 +994,6 @@ export default function MachineLiveStatusPage() {
                         </table>
                       </div>
                     </div>
-                  </div>
-                </div>
-
-                {/* RIGHT SIDE: EXTRA INFORMATION (TWO-POINT / 2-COLUMN TABLE) (6 Cols) */}
-                <div
-                  style={{ backgroundColor: colors.bgCard, borderColor: colors.border }}
-                  className="xl:col-span-6 border rounded-2xl overflow-hidden"
-                >
-                  <div
-                    style={{ backgroundColor: colors.bgSecondary, borderColor: colors.border }}
-                    className="px-5 py-3.5 border-b flex items-center justify-between"
-                  >
-                    <div className="flex items-center gap-2">
-                      <Info style={{ color: colors.accent }} className="h-4 w-4" />
-                      <h3 style={{ fontSize: fonts.sm, color: colors.textPrimary }} className="font-extrabold uppercase tracking-wider">
-                        Extra Information
-                      </h3>
-                    </div>
-                    <span style={{ fontSize: fonts.xs, color: colors.textMuted }} className="font-semibold">
-                      {paramEntries.length} items
-                    </span>
-                  </div>
-
-                  <div className="p-4">
-                    {!selected.json_found ? (
-                      <p style={{ fontSize: fonts.sm }} className="px-3 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400 font-semibold">
-                        Source data for Tag {selected.tag_no ?? "—"} was not found.
-                      </p>
-                    ) : pairedParams.length === 0 ? (
-                      <p style={{ fontSize: fonts.sm, color: colors.textMuted }} className="py-6 text-center">
-                        No extra information available for this machine.
-                      </p>
-                    ) : (
-                      <div style={{ borderColor: colors.border }} className="border rounded-xl overflow-x-auto">
-                        <table className="w-full text-left border-collapse">
-                          <thead style={{ backgroundColor: colors.bgSecondary }}>
-                            <tr>
-                              <th style={{ fontSize: fonts.xs, color: colors.textMuted }} className="py-2.5 px-3 font-bold uppercase">
-                                Parameter
-                              </th>
-                              <th
-                                style={{ fontSize: fonts.xs, color: colors.textMuted, borderColor: colors.border }}
-                                className="py-2.5 px-3 font-bold uppercase border-r"
-                              >
-                                Value
-                              </th>
-                              <th style={{ fontSize: fonts.xs, color: colors.textMuted }} className="py-2.5 px-3 font-bold uppercase">
-                                Parameter
-                              </th>
-                              <th style={{ fontSize: fonts.xs, color: colors.textMuted }} className="py-2.5 px-3 font-bold uppercase">
-                                Value
-                              </th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {pairedParams.map(([first, second], idx) => (
-                              <tr key={idx} style={{ borderColor: colors.border }} className="border-t hover:bg-slate-500/5">
-                                {/* Point 1 */}
-                                <td style={{ fontSize: fonts.xs, color: colors.accent }} className="py-2.5 px-3 font-mono font-bold whitespace-nowrap">
-                                  {first[0]}
-                                </td>
-                                <td
-                                  style={{ fontSize: fonts.xs, color: colors.textPrimary, borderColor: colors.border }}
-                                  className="py-2.5 px-3 font-mono font-extrabold border-r whitespace-nowrap"
-                                >
-                                  {first[1] === null ? "—" : String(first[1])}
-                                </td>
-
-                                {/* Point 2 */}
-                                {second ? (
-                                  <>
-                                    <td style={{ fontSize: fonts.xs, color: colors.accent }} className="py-2.5 px-3 font-mono font-bold whitespace-nowrap">
-                                      {second[0]}
-                                    </td>
-                                    <td style={{ fontSize: fonts.xs, color: colors.textPrimary }} className="py-2.5 px-3 font-mono font-extrabold whitespace-nowrap">
-                                      {second[1] === null ? "—" : String(second[1])}
-                                    </td>
-                                  </>
-                                ) : (
-                                  <>
-                                    <td className="py-2.5 px-3" />
-                                    <td className="py-2.5 px-3" />
-                                  </>
-                                )}
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
                   </div>
                 </div>
               </div>
