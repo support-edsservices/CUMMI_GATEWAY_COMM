@@ -14,7 +14,9 @@ from config.settings import (
     CORS_ORIGIN_REGEX,
 )
 from routes.auth.auth_routes import router as auth_router
+
 from routes.configurations.masterEntry import router as machine_master_router, ensure_machine_master_table
+from routes.configurations.shiftEntry import router as shift_router, ensure_shift_details_table
 
 from routes.machine.live_routes import router as machine_live_router
 from routes.machine.history_routes import router as machine_history_router
@@ -48,8 +50,11 @@ app.add_middleware(
 
 app.include_router(auth_router)
 
+
 # Master Routes
 app.include_router(machine_master_router)
+app.include_router(shift_router)
+
 app.include_router(machine_live_router)
 app.include_router(machine_history_router)
 

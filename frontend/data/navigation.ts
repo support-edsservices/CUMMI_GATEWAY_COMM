@@ -137,6 +137,12 @@ export const SIDEBAR_NAVIGATION: NavItem[] = [
         href: "/configurations/machinemaster",
         icon: Database,
       },
+      {
+        id: "Shift Entry",
+        label: "Shift Entry",
+        href: "/configurations/shiftentry",
+        icon: Database,
+      },
     ],
   },
 ];
