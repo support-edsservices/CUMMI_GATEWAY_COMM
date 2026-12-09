@@ -32,6 +32,34 @@ DB_MASTER: str = os.getenv("DB_MASTER", "CUMI_MACHINE_MASTER")
 DB_HISTORY: str = os.getenv("DB_HISTORY", "CUMI_Machine_History")
 DB_ALARM: str = os.getenv("DB_ALARM", "CUMI_ALARM_HISTORY")
 
+# Daywise / shift-wise summary written by the datalogging service:
+#   MachineOptimizer.dbo.MachineDataDayWise
+#   columns: Date, Machine_ID, MachineName, Uptime, runtime, shiftType
+# Uptime and runtime are stored in SECONDS (the datalogging service applies its own
+# unit factor before saving), so the API only divides by 60 to get minutes.
+DB_OPTIMIZER: str = os.getenv("DB_OPTIMIZER", "MachineOptimizer")
+DAYWISE_TABLE: str = os.getenv("DAYWISE_TABLE", "MachineDataDayWise")
+
+# shiftType codes - must match SHIFT_TYPE_MAP in the datalogging daywise_aggregator.py
+SHIFT_TYPES: dict[int, str] = {
+    1: "Day Overall",
+    2: "General Shift",
+    3: "Shift 1",
+    4: "Shift 2",
+    5: "Shift 3",
+}
+DAY_OVERALL_SHIFT_TYPE: int = 1
+
+# The live page polls every few seconds but the table only changes every ~2 minutes,
+# so the query result is cached briefly.
+DAYWISE_CACHE_SECONDS: int = int(os.getenv("DAYWISE_CACHE_SECONDS", "15"))
+
+# Efficiency = run time / scheduled shift time (from ShiftDetails), e.g. 24 h for Day Overall.
+#   "full"    -> divide by the whole shift length (Day Overall 00:00-00:00 = 1440 min)  [default]
+#   "elapsed" -> divide only by the part of the shift that has already passed
+SHIFT_EFFICIENCY_BASIS: str = os.getenv("SHIFT_EFFICIENCY_BASIS", "full").strip().lower()
+SHIFT_CONFIG_CACHE_SECONDS: int = int(os.getenv("SHIFT_CONFIG_CACHE_SECONDS", "60"))
+
 MACHINE_MASTER_TABLE: str = os.getenv("MACHINE_MASTER_TABLE", "MachineMaster")
 USER_TABLE: str = os.getenv("USER_TABLE", "userDetails")
 USER_DETAILS_TABLE: str = USER_TABLE

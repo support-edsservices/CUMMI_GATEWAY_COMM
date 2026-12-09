@@ -28,6 +28,22 @@ import {
   getStateStyle,
 } from "@/utils/machineFormat";
 
+interface ShiftSummary {
+  shift_type: number;
+  name: string;
+  scheduled_min: number | null; // shift total from ShiftDetails (Day Overall 24h = 1440)
+  uptime_min: number;           // from MachineOptimizer.dbo.MachineDataDayWise (seconds / 60)
+  runtime_min: number;
+  idle_min: number;
+  utilization_pct: number;      // efficiency = run / shift total (or / uptime when basis = "uptime")
+  run_vs_uptime_pct: number;
+  basis: "shift" | "uptime";
+}
+
+interface DaySummary extends ShiftSummary {
+  source: "optimizer" | "live" | "none";
+}
+
 interface LiveMachine {
   machine_id: number;
   tag_no: number | null;
@@ -48,6 +64,8 @@ interface LiveMachine {
   on_count: number | null;
   run_count: number | null;
   target_hours: number;
+  day: DaySummary;
+  shifts: ShiftSummary[];
   parameters: Record<string, number | string | null>;
 }
 
@@ -77,6 +95,8 @@ export default function MachineLiveStatusPage() {
     offline: 0,
   });
   const [generatedAt, setGeneratedAt] = useState<string>("");
+  const [daywiseDate, setDaywiseDate] = useState<string>("");
+  const [daywiseError, setDaywiseError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"card" | "table">("card");
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [hoveredStat, setHoveredStat] = useState<HoveredStatKey>(null);
@@ -115,6 +135,8 @@ export default function MachineLiveStatusPage() {
       setMachines(data.machines || []);
       setSummary(data.summary);
       setGeneratedAt(data.generated_at || "");
+      setDaywiseDate(data.daywise_date || "");
+      setDaywiseError(data.daywise_error || null);
       setErrorMsg(null);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Error loading live machine data.");
@@ -143,7 +165,7 @@ export default function MachineLiveStatusPage() {
 
   const selected = machines.find((m) => m.machine_id === selectedId) || null;
   const pct = (n: number) => (summary.total > 0 ? Math.round((n / summary.total) * 100) : 0);
-  const toMinutes = (seconds: number) => Math.round((seconds || 0) / 60);
+  const roundMin = (minutes: number) => Math.round(minutes || 0);
 
   const kpis = [
     {
@@ -368,7 +390,9 @@ export default function MachineLiveStatusPage() {
   // Individual Machine Card (Name + Status + Total Running Minutes Today)
   const renderCard = (m: LiveMachine) => {
     const st = getStateStyle(m.state, mode);
-    const runMins = toMinutes(m.run_time_s);
+    const runMins = roundMin(m.day.runtime_min);
+    const totalMins = roundMin(m.day.scheduled_min ?? m.day.uptime_min);
+    const basisLabel = m.day.basis === "shift" ? "Shift total" : "Uptime";
 
     return (
       <button
@@ -398,20 +422,28 @@ export default function MachineLiveStatusPage() {
           <span>{m.state}</span>
         </div>
 
-        <div
-          style={{ borderColor: colors.border }}
-          className="pt-2.5 border-t flex items-center justify-between w-full"
-        >
-          <span style={{ fontSize: fonts.xs, color: colors.textMuted }} className="font-medium flex items-center gap-1.5">
-            <Clock className="h-3.5 w-3.5" />
-            Running Today
-          </span>
-          <span style={{ fontSize: fonts.base, color: colors.textPrimary }} className="font-extrabold">
-            {runMins.toLocaleString()}{" "}
-            <span style={{ fontSize: fonts.xs, color: colors.textMuted }} className="font-semibold">
-              mins
+        <div style={{ borderColor: colors.border }} className="pt-2.5 border-t w-full space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span style={{ fontSize: fonts.xs, color: colors.textMuted }} className="font-medium flex items-center gap-1.5">
+              <Clock className="h-3.5 w-3.5" />
+              Run / {basisLabel} today
             </span>
-          </span>
+            <span style={{ fontSize: fonts.base, color: colors.textPrimary }} className="font-extrabold whitespace-nowrap">
+              {runMins.toLocaleString()}
+              <span style={{ fontSize: fonts.xs, color: colors.textMuted }} className="font-semibold">
+                {" "}/ {totalMins.toLocaleString()} mins
+              </span>
+            </span>
+          </div>
+          <div
+            className="h-1.5 w-full rounded-full bg-slate-700/30 overflow-hidden"
+            title={`Run is ${m.day.utilization_pct}% of ${basisLabel.toLowerCase()}`}
+          >
+            <div
+              style={{ width: `${Math.min(100, Math.max(0, m.day.utilization_pct))}%`, backgroundColor: st.barColor }}
+              className="h-full transition-all duration-500"
+            />
+          </div>
         </div>
       </button>
     );
@@ -486,6 +518,15 @@ export default function MachineLiveStatusPage() {
           <button onClick={fetchLive} style={{ fontSize: fonts.xs }} className="px-3 py-1 rounded-lg bg-rose-500/20 font-bold hover:bg-rose-500/30 cursor-pointer">
             Retry
           </button>
+        </div>
+      )}
+
+      {daywiseError && (
+        <div className="p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-400 flex items-center gap-2">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          <span style={{ fontSize: fonts.xs }} className="font-semibold">
+            Day / shift totals unavailable ({daywiseError}). Showing live counters instead.
+          </span>
         </div>
       )}
 
@@ -569,7 +610,7 @@ export default function MachineLiveStatusPage() {
             <table className="w-full text-left border-collapse">
               <thead style={{ backgroundColor: colors.bgSecondary }}>
                 <tr>
-                  {["MACHINE", "STATUS", "RUNNING TODAY (MINS)"].map((h) => (
+                  {["MACHINE", "STATUS", "UPTIME (MINS)", "RUN (MINS)", "EFFICIENCY"].map((h) => (
                     <th key={h} style={{ fontSize: fonts.xs, color: colors.textMuted }} className="py-3 px-4 font-bold uppercase tracking-wider whitespace-nowrap">
                       {h}
                     </th>
@@ -601,7 +642,13 @@ export default function MachineLiveStatusPage() {
                         </span>
                       </td>
                       <td style={{ fontSize: fonts.sm, color: colors.textPrimary }} className="py-3 px-4 font-extrabold whitespace-nowrap">
-                        {toMinutes(m.run_time_s).toLocaleString()} mins
+                        {roundMin(m.day.uptime_min).toLocaleString()} mins
+                      </td>
+                      <td style={{ fontSize: fonts.sm, color: colors.textPrimary }} className="py-3 px-4 font-extrabold whitespace-nowrap">
+                        {roundMin(m.day.runtime_min).toLocaleString()} mins
+                      </td>
+                      <td style={{ fontSize: fonts.sm, color: st.pctText }} className="py-3 px-4 font-extrabold whitespace-nowrap">
+                        {m.day.utilization_pct}%
                       </td>
                     </tr>
                   );
@@ -615,20 +662,25 @@ export default function MachineLiveStatusPage() {
       {/* FULL-PAGE GRAPHICAL MACHINE STATUS VIEW ON CLICK */}
       {selected && (() => {
         const st = getStateStyle(selected.state, mode);
-        const runMins = toMinutes(selected.run_time_s);
-        const idleMins = toMinutes(selected.idle_time_s);
-        const onMins = toMinutes(selected.on_time_s);
-        const targetMins = Math.max((selected.target_hours || 24) * 60, onMins, 1);
+        // Today's totals come from the optimizer table (minutes); run is compared with uptime
+        const day = selected.day;
+        const runMins = roundMin(day.runtime_min);
+        const idleMins = roundMin(day.idle_min);
+        const onMins = roundMin(day.uptime_min);
 
-        const runPctBar = Math.min(100, Math.round((runMins / targetMins) * 100));
-        const idlePctBar = Math.min(100 - runPctBar, Math.round((idleMins / targetMins) * 100));
+        // Shift total (e.g. 24h = 1440 mins for Day Overall) is the base for efficiency and for the bar
+        const totalMins = roundMin(day.scheduled_min ?? day.uptime_min);
+        const basisLabel = day.basis === "shift" ? "Shift Total" : "Uptime";
+        const barBase = Math.max(day.scheduled_min ?? 0, day.uptime_min, 1); // the bar can never overflow
+        const runPctBar = Math.min(100, (day.runtime_min / barBase) * 100);
+        const idlePctBar = Math.min(100 - runPctBar, (day.idle_min / barBase) * 100);
         const offPctBar = Math.max(0, 100 - runPctBar - idlePctBar);
 
         const gaugeSize = 152;
         const gaugeStroke = 15;
         const gaugeRadius = (gaugeSize - gaugeStroke) / 2;
         const gaugeCirc = 2 * Math.PI * gaugeRadius;
-        const utilClamped = Math.min(100, Math.max(0, selected.utilization_pct || 0));
+        const utilClamped = Math.min(100, Math.max(0, day.utilization_pct || 0));
         const gaugeOffset = gaugeCirc - (utilClamped / 100) * gaugeCirc;
 
         // Pair Extra Information parameters into rows of 2 items (4 columns: Param 1 | Val 1 | Param 2 | Val 2)
@@ -716,7 +768,7 @@ export default function MachineLiveStatusPage() {
                       className="md:col-span-5 border rounded-2xl p-5 flex flex-col items-center justify-center text-center"
                     >
                       <p style={{ fontSize: fonts.xs, color: colors.textMuted }} className="font-bold uppercase tracking-wider mb-3">
-                        Run / On Efficiency
+                        Run / {basisLabel} Efficiency
                       </p>
                       <div className="relative flex items-center justify-center" style={{ width: gaugeSize, height: gaugeSize }}>
                         <svg width={gaugeSize} height={gaugeSize} className="-rotate-90 transform">
@@ -746,7 +798,7 @@ export default function MachineLiveStatusPage() {
                             {utilClamped}%
                           </span>
                           <span style={{ fontSize: "11px", color: colors.textMuted }} className="font-semibold mt-1">
-                            Utilization
+                            Efficiency
                           </span>
                         </div>
                       </div>
@@ -761,10 +813,10 @@ export default function MachineLiveStatusPage() {
                         <div className="flex items-center justify-between mb-2.5">
                           <span style={{ fontSize: fonts.xs, color: colors.textMuted }} className="font-bold uppercase tracking-wider flex items-center gap-1.5">
                             <Activity className="h-3.5 w-3.5" />
-                            Today&apos;s Time Distribution
+                            Today&apos;s Run vs {basisLabel}
                           </span>
                           <span style={{ fontSize: fonts.xs, color: colors.textSecondary }} className="font-bold">
-                            Target: {selected.target_hours || 24}h
+                            {basisLabel}: {totalMins.toLocaleString()} mins
                           </span>
                         </div>
 
@@ -781,7 +833,7 @@ export default function MachineLiveStatusPage() {
                           />
                           <div
                             style={{ width: `${offPctBar}%`, backgroundColor: "rgba(148, 163, 184, 0.2)" }}
-                            title="Remaining / Off"
+                            title="Remaining / powered off"
                             className="h-full transition-all duration-500"
                           />
                         </div>
@@ -808,7 +860,7 @@ export default function MachineLiveStatusPage() {
                           <div className="flex items-center gap-1.5">
                             <span className="h-2.5 w-2.5 rounded-full bg-slate-400/50 shrink-0" />
                             <div>
-                              <p style={{ fontSize: "11px", color: colors.textMuted }}>Total ON</p>
+                              <p style={{ fontSize: "11px", color: colors.textMuted }}>Uptime</p>
                               <p style={{ fontSize: fonts.xs, color: colors.textPrimary }} className="font-extrabold">
                                 {onMins} mins
                               </p>
@@ -832,8 +884,8 @@ export default function MachineLiveStatusPage() {
                   {/* Metric Summary Cards */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     {[
-                      { label: "Run Time", value: `${runMins} mins`, sub: formatDuration(selected.run_time_s), accent: "#00e676" },
-                      { label: "Idle Time", value: `${idleMins} mins`, sub: formatDuration(selected.idle_time_s), accent: "#ffca28" },
+                      { label: "Run Time", value: `${runMins} mins`, sub: formatDuration(day.runtime_min * 60), accent: "#00e676" },
+                      { label: "Idle Time", value: `${idleMins} mins`, sub: formatDuration(day.idle_min * 60), accent: "#ffca28" },
                       { label: "Power On Count", value: formatCount(selected.on_count), sub: "Cycles today", accent: "#3b82f6" },
                       { label: "Run Count", value: formatCount(selected.run_count), sub: "Starts today", accent: colors.accent },
                     ].map((item) => (
@@ -853,6 +905,102 @@ export default function MachineLiveStatusPage() {
                         </p>
                       </div>
                     ))}
+                  </div>
+
+                  {/* DAY & SHIFT SUMMARY (MachineOptimizer.dbo.MachineDataDayWise) - run compared with uptime */}
+                  <div
+                    style={{ backgroundColor: colors.bgCard, borderColor: colors.border }}
+                    className="border rounded-2xl overflow-hidden"
+                  >
+                    <div
+                      style={{ backgroundColor: colors.bgSecondary, borderColor: colors.border }}
+                      className="px-5 py-3.5 border-b flex items-center justify-between gap-2"
+                    >
+                      <h3 style={{ fontSize: fonts.sm, color: colors.textPrimary }} className="font-extrabold uppercase tracking-wider">
+                        Day &amp; Shift Summary
+                      </h3>
+                      <span style={{ fontSize: fonts.xs, color: colors.textMuted }} className="font-semibold">
+                        {daywiseDate || "Today"} • minutes • efficiency = run ÷ shift total
+                      </span>
+                    </div>
+
+                    {day.source !== "optimizer" && (
+                      <p
+                        style={{ fontSize: fonts.xs }}
+                        className="mx-4 mt-3 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400 font-semibold"
+                      >
+                        {day.source === "live"
+                          ? "No Day Overall row in the optimizer table yet - showing the live machine counters for the day."
+                          : "No daywise data for this machine yet."}
+                      </p>
+                    )}
+
+                    {day.basis === "uptime" && (
+                      <p
+                        style={{ fontSize: fonts.xs }}
+                        className="mx-4 mt-3 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400 font-semibold"
+                      >
+                        Day Overall timing is not configured in Shift Details - efficiency is compared with uptime instead.
+                      </p>
+                    )}
+
+                    <div className="p-4">
+                      <div style={{ borderColor: colors.border }} className="border rounded-xl overflow-x-auto">
+                        <table className="w-full text-left border-collapse">
+                          <thead style={{ backgroundColor: colors.bgSecondary }}>
+                            <tr>
+                              {["Shift", "Total", "Uptime", "Run", "Idle", "Efficiency"].map((h) => (
+                                <th key={h} style={{ fontSize: fonts.xs, color: colors.textMuted }} className="py-2.5 px-3 font-bold uppercase whitespace-nowrap">
+                                  {h}
+                                </th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {selected.shifts.length === 0 ? (
+                              <tr style={{ borderColor: colors.border }} className="border-t">
+                                <td colSpan={6} style={{ fontSize: fonts.xs, color: colors.textMuted }} className="py-5 px-3 text-center">
+                                  No shift rows in the optimizer table for this date yet.
+                                </td>
+                              </tr>
+                            ) : (
+                              selected.shifts.map((s) => (
+                                <tr key={s.shift_type} style={{ borderColor: colors.border }} className="border-t hover:bg-slate-500/5">
+                                  <td style={{ fontSize: fonts.xs, color: colors.textPrimary }} className="py-2.5 px-3 font-extrabold whitespace-nowrap">
+                                    {s.name}
+                                  </td>
+                                  <td style={{ fontSize: fonts.xs, color: colors.textSecondary }} className="py-2.5 px-3 font-mono font-bold whitespace-nowrap">
+                                    {s.scheduled_min !== null ? roundMin(s.scheduled_min).toLocaleString() : "—"}
+                                  </td>
+                                  <td style={{ fontSize: fonts.xs, color: colors.textPrimary }} className="py-2.5 px-3 font-mono font-bold whitespace-nowrap">
+                                    {roundMin(s.uptime_min).toLocaleString()}
+                                  </td>
+                                  <td style={{ fontSize: fonts.xs, color: "#00e676" }} className="py-2.5 px-3 font-mono font-bold whitespace-nowrap">
+                                    {roundMin(s.runtime_min).toLocaleString()}
+                                  </td>
+                                  <td style={{ fontSize: fonts.xs, color: "#ffca28" }} className="py-2.5 px-3 font-mono font-bold whitespace-nowrap">
+                                    {roundMin(s.idle_min).toLocaleString()}
+                                  </td>
+                                  <td className="py-2.5 px-3 whitespace-nowrap">
+                                    <div className="flex items-center gap-2">
+                                      <div className="h-1.5 w-20 rounded-full bg-slate-700/30 overflow-hidden">
+                                        <div
+                                          style={{ width: `${Math.min(100, Math.max(0, s.utilization_pct))}%`, backgroundColor: st.barColor }}
+                                          className="h-full"
+                                        />
+                                      </div>
+                                      <span style={{ fontSize: fonts.xs, color: colors.textPrimary }} className="font-extrabold">
+                                        {s.utilization_pct}%
+                                      </span>
+                                    </div>
+                                  </td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
                   </div>
                 </div>
 
