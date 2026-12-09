@@ -16,11 +16,14 @@ DB_PWD: str = ""
 DB_LOGIN_TIMEOUT_SECONDS: int = 15
 
 # ---------------------------------------------------------------------------
-# Machine master (read-only: tells the logger which machines to log)
-# Columns used: Machine_ID, Tag_No, Machine_name, prefix
+# Machine master & shift details (read-only)
+# MACHINE_MASTER columns used: Machine_ID, Tag_No, Machine_name, prefix
+# ShiftDetails columns used: ID, Shiftname, IsTodayNextDay,
+#   shiftStartTimeHours, shiftStartTimeMinutes, shiftEndTimeHours, shiftEndTimeMinutes
 # ---------------------------------------------------------------------------
 DB_GATEWAY: str = "CUMI_MACHINE_MASTER_GATEWAY"
 MACHINE_MASTER_TABLE: str = "MACHINE_MASTER"
+SHIFT_DETAILS_TABLE: str = "ShiftDetails"
 
 # ---------------------------------------------------------------------------
 # History database (created automatically if it does not exist)
@@ -29,6 +32,21 @@ MACHINE_MASTER_TABLE: str = "MACHINE_MASTER"
 DB_HISTORY: str = "MACHINE_HISTORY"
 HISTORY_TABLE_TEMPLATE: str = "S1N{machine_id}"
 TIMESTAMP_COLUMN: str = "Timestamp"
+ON_TIME_SUFFIX: str = "ON_TIME"
+RUN_TIME_SUFFIX: str = "RUN_TIME"
+TIME_VALUE_IN_SECONDS: float = 1.0
+
+# ---------------------------------------------------------------------------
+# Daywise shift summary database & table (MachineOptimizer.dbo.MachineDataDayWise)
+# ---------------------------------------------------------------------------
+DB_OPTIMIZER: str = "MachineOptimizer"
+DAYWISE_TABLE: str = "MachineDataDayWise"
+
+# Interval (seconds) for checking history tables and updating daywise shift totals
+DAYWISE_INTERVAL_SECONDS: int = 120
+
+# Number of past days to continuously backfill in addition to today (2 -> today-2, today-1, today)
+DAYWISE_BACKFILL_DAYS: int = 2
 
 # ---------------------------------------------------------------------------
 # Source JSON files (one per machine, named from Tag_No), e.g. S1N1.json
@@ -43,7 +61,7 @@ SOURCE_FILE_TEMPLATE: str = "S1N{tag_no}.json"
 # ---------------------------------------------------------------------------
 # Seconds between records. Records are stamped on exact interval boundaries
 # (20 -> hh:mm:00, hh:mm:20, hh:mm:40). Restart the service after changing it.
-LOG_INTERVAL_SECONDS: int = 20
+LOG_INTERVAL_SECONDS: int = 120
 
 # True  -> skip a machine when its JSON "status" is not "Online" (avoids storing stale values)
 # False -> always store whatever the JSON contains

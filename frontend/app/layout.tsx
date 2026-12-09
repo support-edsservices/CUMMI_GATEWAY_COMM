@@ -5,8 +5,8 @@ import { ThemeProvider } from "@/context/ThemeContext";
 import DashboardShell from "@/components/DashboardShell";
 
 export const metadata: Metadata = {
-  title: "AXIUM OS | Industrial Fleet Command",
-  description: "Smart Factory CNC Telemetry & Machine Status Dashboard",
+  title: "PMMS",
+  description: "Production Machine monitoring system",
 };
 
 export default function RootLayout({

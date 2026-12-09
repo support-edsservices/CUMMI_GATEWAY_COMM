@@ -72,15 +72,20 @@ def db_cursor(database: str, autocommit: bool = False) -> Iterator[pyodbc.Cursor
         conn.close()
 
 
-def ensure_history_database() -> None:
-    """Creates the history database (DB_HISTORY) if it does not exist yet."""
+def ensure_database(database: str) -> None:
+    """Creates the given SQL Server database if it does not exist yet."""
     conn = get_connection(database="master", autocommit=True)
     try:
         cursor = conn.cursor()
-        cursor.execute("SELECT DB_ID(?);", (DB_HISTORY,))
+        cursor.execute("SELECT DB_ID(?);", (database,))
         row = cursor.fetchone()
         if not row or row[0] is None:
-            safe_name = DB_HISTORY.replace("]", "]]")
+            safe_name = database.replace("]", "]]")
             cursor.execute(f"CREATE DATABASE [{safe_name}];")
     finally:
         conn.close()
+
+
+def ensure_history_database() -> None:
+    """Creates the history database (DB_HISTORY) if it does not exist yet."""
+    ensure_database(DB_HISTORY)

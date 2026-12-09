@@ -26,8 +26,12 @@ from typing import Any
 
 from config.db_config import db_cursor, ensure_history_database
 from config.settings import (
+    DAYWISE_BACKFILL_DAYS,
+    DAYWISE_INTERVAL_SECONDS,
+    DAYWISE_TABLE,
     DB_GATEWAY,
     DB_HISTORY,
+    DB_OPTIMIZER,
     HISTORY_TABLE_TEMPLATE,
     LOCAL_TZ,
     LOG_DIR,
@@ -39,6 +43,7 @@ from config.settings import (
     SOURCE_FOLDER,
     TIMESTAMP_COLUMN,
 )
+from daywise_aggregator import run_daywise_cycle
 
 log = logging.getLogger("datalogging")
 
@@ -300,12 +305,52 @@ def run_cycle(slot: datetime) -> None:
 # ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
+def _daywise_worker(interval: int) -> None:
+    """Runs daywise shift aggregation independently on DAYWISE_INTERVAL_SECONDS."""
+    log.info(
+        "Daywise aggregation started | interval=%ss | backfill=%sd | target=%s.dbo.%s",
+        interval,
+        DAYWISE_BACKFILL_DAYS,
+        DB_OPTIMIZER,
+        DAYWISE_TABLE,
+    )
+    if not _stop.is_set():
+        try:
+            run_daywise_cycle()
+        except Exception as exc:
+            log.error("Daywise initial cycle failed: %s", exc)
+
+    while not _stop.is_set():
+        slot = next_slot(interval)
+        sleep_until(slot)
+        if _stop.is_set():
+            break
+
+        started = time.monotonic()
+        try:
+            run_daywise_cycle(slot)
+        except Exception as exc:
+            log.error("Daywise cycle %s failed: %s", slot.strftime("%Y-%m-%d %H:%M:%S"), exc)
+        took = time.monotonic() - started
+        if took >= interval:
+            log.warning(
+                "Daywise cycle took %.1fs (interval %ss); at least one slot was skipped.",
+                took,
+                interval,
+            )
+
+
 def main() -> None:
     setup_logging()
 
     interval = int(LOG_INTERVAL_SECONDS)
     if interval < 1:
         log.error("LOG_INTERVAL_SECONDS must be at least 1.")
+        sys.exit(1)
+
+    daywise_interval = int(DAYWISE_INTERVAL_SECONDS)
+    if daywise_interval < 1:
+        log.error("DAYWISE_INTERVAL_SECONDS must be at least 1.")
         sys.exit(1)
 
     for sig_name in ("SIGINT", "SIGTERM", "SIGBREAK"):
@@ -319,6 +364,14 @@ def main() -> None:
         SOURCE_FOLDER,
         DB_HISTORY,
     )
+
+    daywise_thread = threading.Thread(
+        target=_daywise_worker,
+        args=(daywise_interval,),
+        name="daywise-aggregator",
+        daemon=True,
+    )
+    daywise_thread.start()
 
     while not _stop.is_set():
         slot = next_slot(interval)
@@ -336,6 +389,7 @@ def main() -> None:
                 interval,
             )
 
+    daywise_thread.join(timeout=5.0)
     log.info("Data logging stopped.")
 
 
