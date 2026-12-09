@@ -59,6 +59,8 @@ interface LiveSummary {
   offline: number;
 }
 
+type HoveredStatKey = "Total Machines" | "Running" | "Idle" | "Stopped" | "Offline" | null;
+
 const API_URL = `${BASE_URL}/api/machine-live`;
 const POLL_INTERVAL_MS = 10000;
 
@@ -77,6 +79,7 @@ export default function MachineLiveStatusPage() {
   const [generatedAt, setGeneratedAt] = useState<string>("");
   const [viewMode, setViewMode] = useState<"card" | "table">("card");
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [hoveredStat, setHoveredStat] = useState<HoveredStatKey>(null);
 
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -144,9 +147,10 @@ export default function MachineLiveStatusPage() {
 
   const kpis = [
     {
-      label: "Total Machines",
+      label: "Total Machines" as const,
+      shortLabel: "TOTAL",
       count: summary.total,
-      pct: 100,
+      pct: summary.total > 0 ? 100 : 0,
       state: null as LiveState | null,
       color: "#3b82f6",
       iconBg: "rgba(59, 130, 246, 0.16)",
@@ -155,7 +159,8 @@ export default function MachineLiveStatusPage() {
       icon: <Cpu className="h-5 w-5" />,
     },
     {
-      label: "Running",
+      label: "Running" as const,
+      shortLabel: "RUNNING",
       count: summary.running,
       pct: pct(summary.running),
       state: "Running" as LiveState,
@@ -166,7 +171,8 @@ export default function MachineLiveStatusPage() {
       icon: <Play className="h-5 w-5 fill-current" />,
     },
     {
-      label: "Idle",
+      label: "Idle" as const,
+      shortLabel: "IDLE",
       count: summary.idle,
       pct: pct(summary.idle),
       state: "Idle" as LiveState,
@@ -177,7 +183,8 @@ export default function MachineLiveStatusPage() {
       icon: <Pause className="h-5 w-5 fill-current" />,
     },
     {
-      label: "Stopped",
+      label: "Stopped" as const,
+      shortLabel: "STOPPED",
       count: summary.stopped,
       pct: pct(summary.stopped),
       state: "Stopped" as LiveState,
@@ -190,7 +197,8 @@ export default function MachineLiveStatusPage() {
     ...(summary.offline > 0
       ? [
           {
-            label: "Offline",
+            label: "Offline" as const,
+            shortLabel: "OFFLINE",
             count: summary.offline,
             pct: pct(summary.offline),
             state: "Offline" as LiveState,
@@ -205,10 +213,10 @@ export default function MachineLiveStatusPage() {
   ];
 
   const pieSlices = [
-    { label: "Running", count: summary.running, color: "#00d26a" },
-    { label: "Idle", count: summary.idle, color: "#ffca28" },
-    { label: "Stopped", count: summary.stopped, color: "#ff2e2e" },
-    { label: "Offline", count: summary.offline, color: "#94a3b8" },
+    { label: "Running" as const, count: summary.running, color: "#00d26a" },
+    { label: "Idle" as const, count: summary.idle, color: "#ffca28" },
+    { label: "Stopped" as const, count: summary.stopped, color: "#ff2e2e" },
+    { label: "Offline" as const, count: summary.offline, color: "#94a3b8" },
   ];
 
   const stateIcon = (state: LiveState, size = "h-4 w-4") =>
@@ -239,7 +247,7 @@ export default function MachineLiveStatusPage() {
     </span>
   );
 
-  // Clean Donut Chart on the right of KPI row
+  // Clean Donut Chart on the right of KPI row (defaults to Running %, updates dynamically on stat/slice hover)
   const FleetDonutCard = () => {
     const size = 112;
     const strokeWidth = 17;
@@ -250,14 +258,53 @@ export default function MachineLiveStatusPage() {
     const gapPx = hasMultiple ? 2.5 : 0;
     let cumulativePercent = 0;
 
+    // Default to Running when nothing is hovered
+    const activeKey: HoveredStatKey = hoveredStat ?? "Running";
+
+    const centerDisplay = (() => {
+      switch (activeKey) {
+        case "Total Machines":
+          return {
+            pct: summary.total > 0 ? 100 : 0,
+            label: "TOTAL",
+            color: "#3b82f6",
+          };
+        case "Idle":
+          return {
+            pct: pct(summary.idle),
+            label: "IDLE",
+            color: "#ffca28",
+          };
+        case "Stopped":
+          return {
+            pct: pct(summary.stopped),
+            label: "STOPPED",
+            color: "#ff2e2e",
+          };
+        case "Offline":
+          return {
+            pct: pct(summary.offline),
+            label: "OFFLINE",
+            color: "#94a3b8",
+          };
+        case "Running":
+        default:
+          return {
+            pct: pct(summary.running),
+            label: "RUNNING",
+            color: hoveredStat === "Running" ? "#00d26a" : colors.textPrimary,
+          };
+      }
+    })();
+
     return (
       <div
         style={{ backgroundColor: colors.bgCard, borderColor: colors.border }}
         className="border rounded-2xl px-6 py-4 flex items-center justify-center shrink-0 lg:w-[270px]"
-        title={`Running: ${summary.running} | Idle: ${summary.idle} | Stopped: ${summary.stopped} | Offline: ${summary.offline}`}
+        title={`Running: ${summary.running} (${pct(summary.running)}%) | Idle: ${summary.idle} (${pct(summary.idle)}%) | Stopped: ${summary.stopped} (${pct(summary.stopped)}%) | Offline: ${summary.offline} (${pct(summary.offline)}%)`}
       >
         <div className="relative flex items-center justify-center" style={{ width: size, height: size }}>
-          <svg width={size} height={size} className="-rotate-90 transform">
+          <svg width={size} height={size} className="-rotate-90 transform overflow-visible">
             <circle
               cx={size / 2}
               cy={size / 2}
@@ -274,6 +321,11 @@ export default function MachineLiveStatusPage() {
                 const strokeDashoffset = -(cumulativePercent * circumference + gapPx / 2);
                 cumulativePercent += fraction;
 
+                const isHighlighted =
+                  hoveredStat === null ||
+                  hoveredStat === "Total Machines" ||
+                  hoveredStat === slice.label;
+
                 return (
                   <circle
                     key={slice.label}
@@ -282,21 +334,30 @@ export default function MachineLiveStatusPage() {
                     r={radius}
                     fill="transparent"
                     stroke={slice.color}
-                    strokeWidth={strokeWidth}
+                    strokeWidth={hoveredStat === slice.label ? strokeWidth + 3 : strokeWidth}
                     strokeDasharray={strokeDasharray}
                     strokeDashoffset={strokeDashoffset}
                     strokeLinecap="butt"
-                    className="transition-all duration-500"
+                    opacity={isHighlighted ? 1 : 0.28}
+                    onMouseEnter={() => setHoveredStat(slice.label)}
+                    onMouseLeave={() => setHoveredStat(null)}
+                    className="transition-all duration-300 cursor-pointer"
                   />
                 );
               })}
           </svg>
-          <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
-            <span style={{ fontSize: fonts.lg, color: colors.textPrimary }} className="font-extrabold leading-none">
-              {pct(summary.running)}%
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-2">
+            <span
+              style={{ fontSize: fonts.lg, color: centerDisplay.color }}
+              className="font-extrabold leading-none transition-colors duration-200"
+            >
+              {centerDisplay.pct}%
             </span>
-            <span style={{ fontSize: "9px", color: colors.textMuted }} className="font-bold uppercase tracking-wider mt-1">
-              RUNNING
+            <span
+              style={{ fontSize: "9px", color: colors.textMuted }}
+              className="font-bold uppercase tracking-wider mt-1 truncate max-w-[68px]"
+            >
+              {centerDisplay.label}
             </span>
           </div>
         </div>
@@ -441,14 +502,17 @@ export default function MachineLiveStatusPage() {
           >
             {kpis.map((k) => {
               const st = k.state ? getStateStyle(k.state, mode) : null;
+              const isHovered = hoveredStat === k.label;
               return (
                 <div
                   key={k.label}
+                  onMouseEnter={() => setHoveredStat(k.label)}
+                  onMouseLeave={() => setHoveredStat(null)}
                   style={{
                     background: st ? st.cardBg : k.defaultCardBg,
-                    borderColor: st ? st.border : k.defaultBorder,
+                    borderColor: isHovered ? k.color : st ? st.border : k.defaultBorder,
                   }}
-                  className="border rounded-2xl px-4 py-3.5 flex items-center gap-3.5"
+                  className="border rounded-2xl px-4 py-3.5 flex items-center gap-3.5 transition-all duration-200 hover:scale-[1.02] cursor-pointer"
                 >
                   <div
                     style={{ backgroundColor: k.iconBg, color: k.color }}
