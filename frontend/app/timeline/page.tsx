@@ -766,21 +766,7 @@ export default function MachineTimelinePage() {
 
             {/* Zoom Window Presets + Zoom Buttons */}
             <div className="flex items-center gap-1.5">
-              {[1, 2, 4, 8].map((h) => (
-                <button
-                  key={h}
-                  onClick={() => applyWindowPreset(h)}
-                  style={{
-                    backgroundColor: colors.bgPrimary,
-                    borderColor: colors.border,
-                    color: colors.textSecondary,
-                    fontSize: "11px",
-                  }}
-                  className="px-2 py-1 rounded-lg border font-bold hover:opacity-80 cursor-pointer"
-                >
-                  {h}h
-                </button>
-              ))}
+              
               <span style={{ fontSize: "11px", color: colors.textMuted }} className="ml-1 font-bold">
                 Zoom:
               </span>
@@ -881,12 +867,7 @@ export default function MachineTimelinePage() {
                         >
                           {m.name || `Machine ${m.machine_id}`}
                         </span>
-                        <span
-                          style={{ fontSize: "10px", color: colors.textMuted }}
-                          className="truncate"
-                        >
-                          Run: {formatDuration(Math.round(m.summary_s.Running || 0))}
-                        </span>
+                        
                       </div>
                     ))}
                   </div>

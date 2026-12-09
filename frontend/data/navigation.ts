@@ -51,9 +51,9 @@ export const SIDEBAR_NAVIGATION: NavItem[] = [
   //   badge: "",
   // },
   {
-    id: "Utilization",
-    label: "All Machines Utilization",
-    href: "/utilization",
+    id: "reports",
+    label: "Reports",
+    href: "/reports",
     icon: Gauge,
     badge: "",
   },
