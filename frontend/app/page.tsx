@@ -81,6 +81,9 @@ type HoveredStatKey = "Total Machines" | "Running" | "Idle" | "Stopped" | "Offli
 const API_URL = `${BASE_URL}/api/machine-live`;
 const POLL_INTERVAL_MS = 10000;
 
+// Set to true whenever you want to re-enable the full-page machine details view on click
+const ENABLE_MACHINE_DETAILS_MODAL = false;
+
 export default function MachineLiveStatusPage() {
   const { fonts, colors, mode } = useTheme();
   const { accessToken } = useAuth();
@@ -162,7 +165,9 @@ export default function MachineLiveStatusPage() {
     };
   }, [fetchLive]);
 
-  const selected = machines.find((m) => m.machine_id === selectedId) || null;
+  const selected = ENABLE_MACHINE_DETAILS_MODAL
+    ? machines.find((m) => m.machine_id === selectedId) || null
+    : null;
   const pct = (n: number) => (summary.total > 0 ? Math.round((n / summary.total) * 100) : 0);
   const roundMin = (minutes: number) => Math.round(minutes || 0);
   const isDark = mode === "dark";
@@ -428,11 +433,27 @@ export default function MachineLiveStatusPage() {
     const basisLabel = m.day.basis === "shift" ? "Shift total" : "Uptime";
 
     return (
-      <button
+      <div
         key={m.machine_id}
-        onClick={() => setSelectedId(m.machine_id)}
+        role={ENABLE_MACHINE_DETAILS_MODAL ? "button" : undefined}
+        tabIndex={ENABLE_MACHINE_DETAILS_MODAL ? 0 : undefined}
+        onClick={ENABLE_MACHINE_DETAILS_MODAL ? () => setSelectedId(m.machine_id) : undefined}
+        onKeyDown={
+          ENABLE_MACHINE_DETAILS_MODAL
+            ? (e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setSelectedId(m.machine_id);
+                }
+              }
+            : undefined
+        }
         style={{ background: st.cardBg, borderColor: st.border }}
-        className="rounded-xl border p-4 flex flex-col justify-between gap-3.5 text-left transition-all hover:scale-[1.02] hover:shadow-lg cursor-pointer focus:outline-none"
+        className={`rounded-xl border p-4 flex flex-col justify-between gap-3.5 text-left transition-all ${
+          ENABLE_MACHINE_DETAILS_MODAL
+            ? "hover:scale-[1.02] hover:shadow-lg cursor-pointer focus:outline-none"
+            : ""
+        }`}
       >
         <p
           style={{ fontSize: fonts.base, color: colors.textPrimary }}
@@ -478,7 +499,7 @@ export default function MachineLiveStatusPage() {
             />
           </div>
         </div>
-      </button>
+      </div>
     );
   };
 
@@ -660,9 +681,11 @@ export default function MachineLiveStatusPage() {
                   return (
                     <tr
                       key={m.machine_id}
-                      onClick={() => setSelectedId(m.machine_id)}
+                      onClick={ENABLE_MACHINE_DETAILS_MODAL ? () => setSelectedId(m.machine_id) : undefined}
                       style={{ borderColor: colors.border }}
-                      className="border-t hover:bg-slate-500/10 transition-colors cursor-pointer"
+                      className={`border-t transition-colors ${
+                        ENABLE_MACHINE_DETAILS_MODAL ? "hover:bg-slate-500/10 cursor-pointer" : ""
+                      }`}
                     >
                       <td className="py-3 px-4 whitespace-nowrap">
                         <p style={{ fontSize: fonts.sm, color: colors.textPrimary }} className="font-extrabold leading-tight">
