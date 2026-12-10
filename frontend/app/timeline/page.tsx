@@ -155,6 +155,10 @@ export default function MachineTimelinePage() {
     return toLocalInputStr(d);
   });
 
+  // Refs to hold the latest filter values so changing dates/machines never triggers auto-fetches
+  const latestFiltersRef = useRef({ selectedIds, fromDt, toDt });
+  latestFiltersRef.current = { selectedIds, fromDt, toDt };
+
   // Timeline API data
   const [timelines, setTimelines] = useState<MachineTimeline[]>([]);
   const [fullStartMs, setFullStartMs] = useState<number>(() => parseTs(fromDt));
@@ -194,48 +198,19 @@ export default function MachineTimelinePage() {
     };
   }, [accessToken]);
 
-  // Initial load: Machines + Shift windows for today
-  useEffect(() => {
-    const init = async () => {
-      try {
-        const today = new Date().toLocaleDateString("en-CA");
-        const [mRes, sRes] = await Promise.all([
-          fetch(`${API}/machines`, { headers: authHeaders(), credentials: "include" }),
-          fetch(`${API}/shift-windows?date=${today}`, {
-            headers: authHeaders(),
-            credentials: "include",
-          }),
-        ]);
-        const mData = await mRes.json();
-        const list: MachineOption[] = mData.machines || [];
-        setMachines(list);
-        setSelectedIds(list.slice(0, MAX_MACHINES).map((m) => m.machine_id));
-
-        if (sRes.ok) {
-          const sData = await sRes.json();
-          const shifts: ShiftWindow[] = sData.shifts || [];
-          setShiftWindows(shifts);
-          const dayOverall = shifts.find((s) => s.shift_type === 1) || shifts[0];
-          if (dayOverall) {
-            setActiveShiftType(dayOverall.shift_type);
-            setFromDt(dayOverall.start_dt);
-            setToDt(dayOverall.end_dt);
-          }
-        }
-      } catch (e) {
-        setErrorMsg(e instanceof Error ? e.message : "Failed to initialize timeline.");
-      }
-    };
-    init();
-  }, [authHeaders]);
-
   // Fetch timeline segments from /api/machine-timeline/segments
   const fetchTimeline = useCallback(
     async (idsToFetch?: number[], customStart?: string, customEnd?: string) => {
+      const {
+        selectedIds: currentIds,
+        fromDt: currentFrom,
+        toDt: currentTo,
+      } = latestFiltersRef.current;
+
       // never request more than MAX_MACHINES machines at once
-      const targetIds = (idsToFetch ?? selectedIds).slice(0, MAX_MACHINES);
-      const startStr = customStart ?? fromDt;
-      const endStr = customEnd ?? toDt;
+      const targetIds = (idsToFetch ?? currentIds).slice(0, MAX_MACHINES);
+      const startStr = customStart ?? currentFrom;
+      const endStr = customEnd ?? currentTo;
 
       if (targetIds.length === 0) {
         setTimelines([]);
@@ -271,19 +246,60 @@ export default function MachineTimelinePage() {
         setIsLoading(false);
       }
     },
-    [selectedIds, fromDt, toDt, authHeaders]
+    [authHeaders]
   );
 
-  // Trigger initial fetch once default machines are selected
+  // Initial load ONLY: Machines + Shift windows for today + first timeline fetch
   const didInitialFetch = useRef(false);
   useEffect(() => {
-    if (!didInitialFetch.current && selectedIds.length > 0) {
-      didInitialFetch.current = true;
-      fetchTimeline(selectedIds, fromDt, toDt);
-    }
-  }, [selectedIds, fromDt, toDt, fetchTimeline]);
+    if (didInitialFetch.current) return;
+    didInitialFetch.current = true;
 
-  // Shift tab click handler
+    const init = async () => {
+      try {
+        const today = new Date().toLocaleDateString("en-CA");
+        const [mRes, sRes] = await Promise.all([
+          fetch(`${API}/machines`, { headers: authHeaders(), credentials: "include" }),
+          fetch(`${API}/shift-windows?date=${today}`, {
+            headers: authHeaders(),
+            credentials: "include",
+          }),
+        ]);
+        const mData = await mRes.json();
+        const list: MachineOption[] = mData.machines || [];
+        const defaultIds = list.slice(0, MAX_MACHINES).map((m) => m.machine_id);
+        setMachines(list);
+        setSelectedIds(defaultIds);
+
+        let initialStart = latestFiltersRef.current.fromDt;
+        let initialEnd = latestFiltersRef.current.toDt;
+
+        if (sRes.ok) {
+          const sData = await sRes.json();
+          const shifts: ShiftWindow[] = sData.shifts || [];
+          setShiftWindows(shifts);
+          const dayOverall = shifts.find((s) => s.shift_type === 1) || shifts[0];
+          if (dayOverall) {
+            setActiveShiftType(dayOverall.shift_type);
+            setFromDt(dayOverall.start_dt);
+            setToDt(dayOverall.end_dt);
+            initialStart = dayOverall.start_dt;
+            initialEnd = dayOverall.end_dt;
+          }
+        }
+
+        // Perform the automatic fetch ONLY on the very first load
+        if (defaultIds.length > 0) {
+          await fetchTimeline(defaultIds, initialStart, initialEnd);
+        }
+      } catch (e) {
+        setErrorMsg(e instanceof Error ? e.message : "Failed to initialize timeline.");
+      }
+    };
+    init();
+  }, [authHeaders, fetchTimeline]);
+
+  // Shift tab click handler (updates From/To inputs; user clicks Submit to fetch)
   const handleSelectShift = async (shift: ShiftWindow) => {
     setActiveShiftType(shift.shift_type);
     const baseDate = fromDt ? fromDt.slice(0, 10) : new Date().toLocaleDateString("en-CA");
@@ -300,7 +316,6 @@ export default function MachineTimelinePage() {
         if (found) {
           setFromDt(found.start_dt);
           setToDt(found.end_dt);
-          fetchTimeline(selectedIds, found.start_dt, found.end_dt);
           return;
         }
       }
@@ -309,7 +324,6 @@ export default function MachineTimelinePage() {
     }
     setFromDt(shift.start_dt);
     setToDt(shift.end_dt);
-    fetchTimeline(selectedIds, shift.start_dt, shift.end_dt);
   };
 
   // Machine selection helpers
