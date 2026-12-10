@@ -1,6 +1,13 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import React, {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useCallback,
+  useMemo,
+  useRef,
+} from "react";
 import {
   Layers,
   Search,
@@ -50,6 +57,18 @@ interface MachineTimeline {
   summary_s: Record<MachineState, number>;
 }
 
+/** A segment with its start / end already converted to milliseconds (parsed once, not on every mouse move). */
+interface ParsedSegment {
+  seg: TimelineSegment;
+  startMs: number;
+  endMs: number;
+}
+
+interface ParsedTimeline {
+  machine: MachineTimeline;
+  segs: ParsedSegment[];
+}
+
 const STATE_CONFIG: Record<
   MachineState,
   { label: string; color: string; bgBadge: string; textBadge: string }
@@ -81,6 +100,9 @@ const STATE_CONFIG: Record<
 };
 
 const ALL_STATES: MachineState[] = ["Running", "Idle", "Stopped", "Disconnected"];
+
+// The user can have at most this many machines selected (and plotted) at a time
+const MAX_MACHINES = 5;
 
 const API = `${BASE_URL}/api/machine-timeline`;
 const pad2 = (n: number) => String(n).padStart(2, "0");
@@ -150,13 +172,17 @@ export default function MachineTimelinePage() {
   const dragStartRangeRef = useRef<[number, number]>([0, 0]);
   const trackContainerRef = useRef<HTMLDivElement | null>(null);
 
-  // Tooltip state
+  // Tooltip: React state holds only WHAT is shown (changes only when the hovered segment changes).
+  // WHERE it is shown is moved directly on the element, so a still / slowly moving mouse
+  // never triggers a re-render loop.
   const [hoverInfo, setHoverInfo] = useState<{
     machineName: string;
     segment: TimelineSegment;
-    x: number;
-    y: number;
   } | null>(null);
+  const hoverKeyRef = useRef<string | null>(null);
+  const pointerRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const tooltipRef = useRef<HTMLDivElement | null>(null);
+  const rafRef = useRef<number | null>(null);
 
   const authHeaders = useCallback((): HeadersInit => {
     const token =
@@ -183,7 +209,7 @@ export default function MachineTimelinePage() {
         const mData = await mRes.json();
         const list: MachineOption[] = mData.machines || [];
         setMachines(list);
-        setSelectedIds(list.slice(0, 5).map((m) => m.machine_id));
+        setSelectedIds(list.slice(0, MAX_MACHINES).map((m) => m.machine_id));
 
         if (sRes.ok) {
           const sData = await sRes.json();
@@ -206,7 +232,8 @@ export default function MachineTimelinePage() {
   // Fetch timeline segments from /api/machine-timeline/segments
   const fetchTimeline = useCallback(
     async (idsToFetch?: number[], customStart?: string, customEnd?: string) => {
-      const targetIds = idsToFetch ?? selectedIds;
+      // never request more than MAX_MACHINES machines at once
+      const targetIds = (idsToFetch ?? selectedIds).slice(0, MAX_MACHINES);
       const startStr = customStart ?? fromDt;
       const endStr = customEnd ?? toDt;
 
@@ -292,9 +319,11 @@ export default function MachineTimelinePage() {
       fetchTimeline([id]);
       return;
     }
-    setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-    );
+    setSelectedIds((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id);
+      if (prev.length >= MAX_MACHINES) return prev; // limit reached - ignore the extra machine
+      return [...prev, id];
+    });
   };
 
   const filteredMachines = useMemo(() => {
@@ -307,6 +336,20 @@ export default function MachineTimelinePage() {
         String(m.machine_id).includes(q)
     );
   }, [machines, machineSearch]);
+
+  // Segment times converted to milliseconds ONCE per data load
+  const parsedTimelines = useMemo<ParsedTimeline[]>(
+    () =>
+      timelines.map((machine) => ({
+        machine,
+        segs: machine.segments.map((seg) => ({
+          seg,
+          startMs: parseTs(seg.start),
+          endMs: parseTs(seg.end),
+        })),
+      })),
+    [timelines]
+  );
 
   // Zoom & Pan math
   const fullSpanMs = Math.max(fullEndMs - fullStartMs, 60_000);
@@ -333,6 +376,11 @@ export default function MachineTimelinePage() {
     [fullStartMs, fullEndMs, fullSpanMs]
   );
 
+  const clearHover = useCallback(() => {
+    hoverKeyRef.current = null;
+    setHoverInfo(null);
+  }, []);
+
   const applyZoomFactor = (factor: number, centerRatio = 0.5) => {
     const centerMs = viewStartMs + viewSpanMs * centerRatio;
     const newSpan = viewSpanMs * factor;
@@ -340,27 +388,48 @@ export default function MachineTimelinePage() {
     setViewRange(clampRange(newStart, newStart + newSpan));
   };
 
-  const applyWindowPreset = (hours: number) => {
-    const presetMs = hours * 3600 * 1000;
-    const centerMs = viewStartMs + viewSpanMs * 0.5;
-    const newStart = centerMs - presetMs * 0.5;
-    setViewRange(clampRange(newStart, newStart + presetMs));
-  };
-
   const resetZoom = () => setViewRange([fullStartMs, fullEndMs]);
 
-  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    const rect = e.currentTarget.getBoundingClientRect();
-    const ratio = Math.min(Math.max((e.clientX - rect.left) / rect.width, 0), 1);
-    const factor = e.deltaY < 0 ? 0.75 : 1.33;
-    applyZoomFactor(factor, ratio);
-  };
+  // Mouse wheel zoom. It is attached as a NON-passive native listener: React's onWheel is passive,
+  // so preventDefault() was ignored and the page scrolled up/down while zooming (that looks like shaking).
+  const zoomRef = useRef(applyZoomFactor);
+  zoomRef.current = applyZoomFactor;
+  const hasTracks = timelines.length > 0;
+
+  useEffect(() => {
+    const el = trackContainerRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const ratio = Math.min(Math.max((e.clientX - rect.left) / rect.width, 0), 1);
+      clearHover();
+      zoomRef.current(e.deltaY < 0 ? 0.75 : 1.33, ratio);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [hasTracks, clearHover]);
+
+  // A drag must always end, even when the button is released outside the track area
+  useEffect(() => {
+    const onUp = () => {
+      isDraggingRef.current = false;
+    };
+    window.addEventListener("mouseup", onUp);
+    return () => window.removeEventListener("mouseup", onUp);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    };
+  }, []);
 
   const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
     isDraggingRef.current = true;
     dragStartXRef.current = e.clientX;
     dragStartRangeRef.current = [viewStartMs, viewEndMs];
+    clearHover();
   };
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -374,6 +443,60 @@ export default function MachineTimelinePage() {
 
   const stopDragging = () => {
     isDraggingRef.current = false;
+  };
+
+  // ---- Tooltip positioning (no React state involved) ----
+  const positionTooltip = useCallback(() => {
+    rafRef.current = null;
+    const el = tooltipRef.current;
+    if (!el) return;
+    const { x, y } = pointerRef.current;
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+
+    // right of the pointer, flips to the left near the right edge
+    let left = x + 16;
+    if (left + w > vw - 8) left = x - 16 - w;
+    // above the pointer, flips below near the top edge
+    let top = y - h - 12;
+    if (top < 8) top = y + 20;
+
+    left = Math.max(8, left);
+    top = Math.min(Math.max(8, top), vh - h - 8);
+    el.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`;
+  }, []);
+
+  const schedulePositionTooltip = useCallback(() => {
+    if (rafRef.current === null) {
+      rafRef.current = requestAnimationFrame(positionTooltip);
+    }
+  }, [positionTooltip]);
+
+  // When the tooltip content changes (new segment) re-position it before the browser paints
+  useLayoutEffect(() => {
+    if (hoverInfo) positionTooltip();
+  }, [hoverInfo, positionTooltip]);
+
+  // Hover is decided from the pointer's TIME position inside a lane (not from tiny bar elements),
+  // so there are no enter/leave flickers on bar edges, sub-pixel segments or the gap under a bar.
+  const handleLaneMove = (e: React.MouseEvent<HTMLDivElement>, parsed: ParsedTimeline) => {
+    pointerRef.current = { x: e.clientX, y: e.clientY };
+    if (isDraggingRef.current) return;
+
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ratio = (e.clientX - rect.left) / (rect.width || 1);
+    const t = viewStartMs + ratio * viewSpanMs;
+
+    const hit = parsed.segs.find((p) => p.startMs <= t && t < p.endMs) || null;
+    const key = hit ? `${parsed.machine.machine_id}|${hit.seg.start}|${hit.seg.end}` : null;
+
+    if (key !== hoverKeyRef.current) {
+      hoverKeyRef.current = key;
+      setHoverInfo(hit ? { machineName: parsed.machine.name, segment: hit.seg } : null);
+    }
+    schedulePositionTooltip();
   };
 
   // X-Axis ticks (9 evenly spaced timestamps)
@@ -443,6 +566,9 @@ export default function MachineTimelinePage() {
           { shift_type: 5, name: "Shift 3", start_dt: fromDt, end_dt: toDt },
         ];
 
+  // True once MAX_MACHINES are ticked - every other checkbox is then disabled
+  const atLimit = selectedIds.length >= MAX_MACHINES;
+
   return (
     <div className="w-full space-y-3">
       {/* TOP FILTER & SHIFT HEADER BAR */}
@@ -465,7 +591,6 @@ export default function MachineTimelinePage() {
             >
               Machine Status Timeline
             </h1>
-            
           </div>
         </div>
 
@@ -596,8 +721,9 @@ export default function MachineTimelinePage() {
                     fontSize: "10px",
                   }}
                   className="px-1.5 py-0.5 rounded-full font-extrabold"
+                  title={`At most ${MAX_MACHINES} machines can be selected`}
                 >
-                  {selectedIds.length}/{machines.length}
+                  {selectedIds.length}/{MAX_MACHINES}
                 </span>
               </div>
               <button
@@ -626,7 +752,7 @@ export default function MachineTimelinePage() {
               />
             </div>
 
-            {/* Multi-select mode + All | Reset */}
+            {/* Multi-select mode + First 5 | Reset */}
             <div className="flex items-center justify-between px-0.5">
               <label
                 style={{ fontSize: "11px", color: colors.textSecondary }}
@@ -643,11 +769,13 @@ export default function MachineTimelinePage() {
 
               <div className="flex items-center gap-1.5" style={{ fontSize: "11px" }}>
                 <button
-                  onClick={() => setSelectedIds(machines.map((m) => m.machine_id))}
+                  onClick={() =>
+                    setSelectedIds(machines.slice(0, MAX_MACHINES).map((m) => m.machine_id))
+                  }
                   style={{ color: colors.accent }}
                   className="font-bold hover:underline cursor-pointer"
                 >
-                  All
+                  First {MAX_MACHINES}
                 </button>
                 <span style={{ color: colors.textMuted }}>|</span>
                 <button
@@ -660,23 +788,38 @@ export default function MachineTimelinePage() {
               </div>
             </div>
 
+            {/* Limit reached notice */}
+            {multiSelect && atLimit && (
+              <p
+                style={{ fontSize: "11px" }}
+                className="px-2 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-400 font-semibold"
+              >
+                Maximum {MAX_MACHINES} machines at a time. Untick one to pick another.
+              </p>
+            )}
+
             {/* Scrollable Machine List */}
             <div className="flex-1 overflow-y-auto space-y-1.5 pr-1">
               {filteredMachines.map((m) => {
                 const checked = selectedIds.includes(m.machine_id);
+                const blocked = !checked && multiSelect && atLimit;
                 return (
                   <label
                     key={m.machine_id}
+                    title={blocked ? `Maximum ${MAX_MACHINES} machines at a time` : undefined}
                     style={{
                       backgroundColor: checked ? `${colors.accent}18` : colors.bgPrimary,
                       borderColor: checked ? colors.accent : colors.border,
                     }}
-                    className="flex items-center justify-between px-2.5 py-2 rounded-xl border cursor-pointer transition-colors"
+                    className={`flex items-center justify-between px-2.5 py-2 rounded-xl border transition-colors ${
+                      blocked ? "cursor-not-allowed opacity-40" : "cursor-pointer"
+                    }`}
                   >
                     <div className="flex items-center gap-2 min-w-0">
                       <input
                         type="checkbox"
                         checked={checked}
+                        disabled={blocked}
                         onChange={() => toggleMachine(m.machine_id)}
                         className="rounded accent-blue-500 cursor-pointer shrink-0"
                       />
@@ -764,9 +907,8 @@ export default function MachineTimelinePage() {
               ))}
             </div>
 
-            {/* Zoom Window Presets + Zoom Buttons */}
+            {/* Zoom Buttons */}
             <div className="flex items-center gap-1.5">
-              
               <span style={{ fontSize: "11px", color: colors.textMuted }} className="ml-1 font-bold">
                 Zoom:
               </span>
@@ -848,7 +990,7 @@ export default function MachineTimelinePage() {
                 style={{ fontSize: fonts.sm, color: colors.textMuted }}
                 className="py-20 text-center border border-dashed rounded-xl"
               >
-                Select one or more machines from the left panel and click Submit.
+                Select up to {MAX_MACHINES} machines from the left panel and click Submit.
               </div>
             ) : (
               <div className="flex w-full">
@@ -867,23 +1009,21 @@ export default function MachineTimelinePage() {
                         >
                           {m.name || `Machine ${m.machine_id}`}
                         </span>
-                        
                       </div>
                     ))}
                   </div>
                   <div className="h-9" />
                 </div>
 
-                {/* Interactive Zoom/Pan Timeline Tracks Area */}
+                {/* Interactive Zoom/Pan Timeline Tracks Area (wheel zoom is attached natively, see effect above) */}
                 <div
                   ref={trackContainerRef}
-                  onWheel={handleWheel}
                   onMouseDown={handleMouseDown}
                   onMouseMove={handleMouseMove}
                   onMouseUp={stopDragging}
                   onMouseLeave={() => {
                     stopDragging();
-                    setHoverInfo(null);
+                    clearHover();
                   }}
                   onDoubleClick={() => applyZoomFactor(0.5, 0.5)}
                   className="flex-1 min-w-0 w-full relative cursor-grab active:cursor-grabbing select-none"
@@ -904,26 +1044,26 @@ export default function MachineTimelinePage() {
 
                   {/* Machine Horizontal Swimlanes */}
                   <div className="space-y-4 py-2 relative z-10 w-full">
-                    {timelines.map((m) => (
+                    {parsedTimelines.map((parsed) => (
                       <div
-                        key={m.machine_id}
+                        key={parsed.machine.machine_id}
+                        onMouseMove={(e) => handleLaneMove(e, parsed)}
+                        onMouseLeave={clearHover}
                         className="h-14 w-full relative flex items-center"
                       >
                         {/* Baseline dashed track */}
                         <div
                           style={{ borderColor: colors.border }}
-                          className="w-full border-b border-dashed absolute inset-x-0"
+                          className="w-full border-b border-dashed absolute inset-x-0 pointer-events-none"
                         />
 
-                        {/* Timeline Status Bars */}
-                        <div className="w-full h-11 relative rounded-md overflow-hidden bg-slate-800/30">
-                          {m.segments.map((seg, i) => {
-                            const sMs = parseTs(seg.start);
-                            const eMs = parseTs(seg.end);
-                            if (eMs <= viewStartMs || sMs >= viewEndMs) return null;
+                        {/* Timeline Status Bars (plain visuals: hover is handled by the lane above) */}
+                        <div className="w-full h-11 relative rounded-md overflow-hidden bg-slate-800/30 pointer-events-none">
+                          {parsed.segs.map((p, i) => {
+                            if (p.endMs <= viewStartMs || p.startMs >= viewEndMs) return null;
 
-                            const clampedStart = Math.max(sMs, viewStartMs);
-                            const clampedEnd = Math.min(eMs, viewEndMs);
+                            const clampedStart = Math.max(p.startMs, viewStartMs);
+                            const clampedEnd = Math.min(p.endMs, viewEndMs);
                             const leftPct = ((clampedStart - viewStartMs) / viewSpanMs) * 100;
                             const widthPct = Math.max(
                               ((clampedEnd - clampedStart) / viewSpanMs) * 100,
@@ -933,29 +1073,12 @@ export default function MachineTimelinePage() {
                             return (
                               <div
                                 key={i}
-                                onMouseEnter={(e) =>
-                                  setHoverInfo({
-                                    machineName: m.name,
-                                    segment: seg,
-                                    x: e.clientX,
-                                    y: e.clientY,
-                                  })
-                                }
-                                onMouseMove={(e) =>
-                                  setHoverInfo({
-                                    machineName: m.name,
-                                    segment: seg,
-                                    x: e.clientX,
-                                    y: e.clientY,
-                                  })
-                                }
-                                onMouseLeave={() => setHoverInfo(null)}
                                 style={{
                                   left: `${leftPct}%`,
                                   width: `${widthPct}%`,
-                                  backgroundColor: STATE_CONFIG[seg.state].color,
+                                  backgroundColor: STATE_CONFIG[p.seg.state].color,
                                 }}
-                                className="absolute top-0 bottom-0 transition-opacity hover:opacity-85"
+                                className="absolute top-0 bottom-0"
                               />
                             );
                           })}
@@ -1023,20 +1146,21 @@ export default function MachineTimelinePage() {
         </section>
       </div>
 
-      {/* FLOATING SEGMENT HOVER TOOLTIP */}
+      {/* FLOATING SEGMENT HOVER TOOLTIP (moved with transform, never intercepts the mouse) */}
       {hoverInfo && (
         <div
+          ref={tooltipRef}
           style={{
-            left: Math.min(
-              hoverInfo.x + 14,
-              typeof window !== "undefined" ? window.innerWidth - 260 : hoverInfo.x
-            ),
-            top: Math.max(hoverInfo.y - 85, 12),
+            position: "fixed",
+            left: 0,
+            top: 0,
+            margin: 0,
+            willChange: "transform",
             backgroundColor: colors.bgSecondary,
             borderColor: colors.border,
             color: colors.textPrimary,
           }}
-          className="fixed z-50 pointer-events-none border rounded-xl px-3.5 py-2.5 shadow-xl space-y-1 min-w-[230px]"
+          className="z-50 pointer-events-none border rounded-xl px-3.5 py-2.5 shadow-xl space-y-1 min-w-[230px]"
         >
           <div className="flex items-center justify-between gap-2">
             <span style={{ fontSize: fonts.xs }} className="font-extrabold">
