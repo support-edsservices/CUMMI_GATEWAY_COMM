@@ -165,7 +165,9 @@ export default function MachineLiveStatusPage() {
   const selected = machines.find((m) => m.machine_id === selectedId) || null;
   const pct = (n: number) => (summary.total > 0 ? Math.round((n / summary.total) * 100) : 0);
   const roundMin = (minutes: number) => Math.round(minutes || 0);
+  const isDark = mode === "dark";
 
+  // Vibrant, high-contrast styles matching the second-row status banners in both dark & light modes
   const kpis = [
     {
       label: "Total Machines" as const,
@@ -173,10 +175,18 @@ export default function MachineLiveStatusPage() {
       count: summary.total,
       pct: summary.total > 0 ? 100 : 0,
       state: null as LiveState | null,
-      color: "#3b82f6",
-      iconBg: "rgba(59, 130, 246, 0.16)",
-      defaultCardBg: "linear-gradient(135deg, rgba(59,130,246,0.12), rgba(59,130,246,0.03))",
-      defaultBorder: "rgba(59, 130, 246, 0.35)",
+      accentColor: isDark ? "#38bdf8" : "#0284c7",
+      badgeBg: isDark
+        ? "linear-gradient(135deg, #0ea5e9, #2563eb)"
+        : "linear-gradient(135deg, #0284c7, #1d4ed8)",
+      badgeText: "#ffffff",
+      badgeShadow: isDark
+        ? "0 4px 14px rgba(14, 165, 233, 0.45)"
+        : "0 4px 12px rgba(2, 132, 199, 0.32)",
+      cardBg: isDark
+        ? "linear-gradient(135deg, rgba(14, 165, 233, 0.22), rgba(37, 99, 235, 0.08))"
+        : "linear-gradient(135deg, rgba(14, 165, 233, 0.16), rgba(224, 242, 254, 0.75))",
+      borderColor: isDark ? "rgba(56, 189, 248, 0.45)" : "rgba(2, 132, 199, 0.35)",
       icon: <Cpu className="h-5 w-5" />,
     },
     {
@@ -185,10 +195,16 @@ export default function MachineLiveStatusPage() {
       count: summary.running,
       pct: pct(summary.running),
       state: "Running" as LiveState,
-      color: "#00c853",
-      iconBg: "rgba(0, 200, 83, 0.16)",
-      defaultCardBg: "transparent",
-      defaultBorder: colors.border,
+      accentColor: isDark ? "#00f57a" : "#008f47",
+      badgeBg: isDark ? "#00e676" : "#00c853",
+      badgeText: isDark ? "#032615" : "#ffffff",
+      badgeShadow: isDark
+        ? "0 4px 16px rgba(0, 230, 118, 0.48)"
+        : "0 4px 12px rgba(0, 200, 83, 0.35)",
+      cardBg: isDark
+        ? "linear-gradient(135deg, rgba(0, 230, 118, 0.22), rgba(0, 200, 83, 0.07))"
+        : "linear-gradient(135deg, rgba(0, 200, 83, 0.16), rgba(220, 252, 231, 0.8))",
+      borderColor: isDark ? "rgba(0, 230, 118, 0.48)" : "rgba(0, 200, 83, 0.4)",
       icon: <Play className="h-5 w-5 fill-current" />,
     },
     {
@@ -197,10 +213,16 @@ export default function MachineLiveStatusPage() {
       count: summary.idle,
       pct: pct(summary.idle),
       state: "Idle" as LiveState,
-      color: "#f59e0b",
-      iconBg: "rgba(245, 158, 11, 0.16)",
-      defaultCardBg: "transparent",
-      defaultBorder: colors.border,
+      accentColor: isDark ? "#ffd54f" : "#b45309",
+      badgeBg: isDark ? "#ffca28" : "#f59e0b",
+      badgeText: isDark ? "#291800" : "#ffffff",
+      badgeShadow: isDark
+        ? "0 4px 16px rgba(255, 202, 40, 0.48)"
+        : "0 4px 12px rgba(245, 158, 11, 0.35)",
+      cardBg: isDark
+        ? "linear-gradient(135deg, rgba(255, 202, 40, 0.22), rgba(245, 158, 11, 0.07))"
+        : "linear-gradient(135deg, rgba(245, 158, 11, 0.18), rgba(254, 243, 199, 0.85))",
+      borderColor: isDark ? "rgba(255, 202, 40, 0.48)" : "rgba(245, 158, 11, 0.42)",
       icon: <Pause className="h-5 w-5 fill-current" />,
     },
     {
@@ -209,10 +231,16 @@ export default function MachineLiveStatusPage() {
       count: summary.stopped,
       pct: pct(summary.stopped),
       state: "Stopped" as LiveState,
-      color: "#ef4444",
-      iconBg: "rgba(239, 68, 68, 0.16)",
-      defaultCardBg: "transparent",
-      defaultBorder: colors.border,
+      accentColor: isDark ? "#ff5252" : "#dc2626",
+      badgeBg: isDark ? "#ff2e2e" : "#ef4444",
+      badgeText: "#ffffff",
+      badgeShadow: isDark
+        ? "0 4px 16px rgba(255, 46, 46, 0.5)"
+        : "0 4px 12px rgba(239, 68, 68, 0.35)",
+      cardBg: isDark
+        ? "linear-gradient(135deg, rgba(255, 46, 46, 0.22), rgba(239, 68, 68, 0.07))"
+        : "linear-gradient(135deg, rgba(239, 68, 68, 0.16), rgba(254, 226, 226, 0.82))",
+      borderColor: isDark ? "rgba(255, 82, 82, 0.48)" : "rgba(239, 68, 68, 0.4)",
       icon: <AlertTriangle className="h-5 w-5" />,
     },
     ...(summary.offline > 0
@@ -223,10 +251,16 @@ export default function MachineLiveStatusPage() {
             count: summary.offline,
             pct: pct(summary.offline),
             state: "Offline" as LiveState,
-            color: "#64748b",
-            iconBg: "rgba(100, 116, 139, 0.16)",
-            defaultCardBg: "transparent",
-            defaultBorder: colors.border,
+            accentColor: isDark ? "#cbd5e1" : "#475569",
+            badgeBg: isDark ? "#94a3b8" : "#64748b",
+            badgeText: isDark ? "#0f172a" : "#ffffff",
+            badgeShadow: isDark
+              ? "0 4px 14px rgba(148, 163, 184, 0.35)"
+              : "0 4px 10px rgba(100, 116, 139, 0.28)",
+            cardBg: isDark
+              ? "linear-gradient(135deg, rgba(148, 163, 184, 0.2), rgba(100, 116, 139, 0.07))"
+              : "linear-gradient(135deg, rgba(148, 163, 184, 0.2), rgba(241, 245, 249, 0.85))",
+            borderColor: isDark ? "rgba(148, 163, 184, 0.42)" : "rgba(100, 116, 139, 0.35)",
             icon: <WifiOff className="h-5 w-5" />,
           },
         ]
@@ -234,10 +268,10 @@ export default function MachineLiveStatusPage() {
   ];
 
   const pieSlices = [
-    { label: "Running" as const, count: summary.running, color: "#00d26a" },
-    { label: "Idle" as const, count: summary.idle, color: "#ffca28" },
-    { label: "Stopped" as const, count: summary.stopped, color: "#ff2e2e" },
-    { label: "Offline" as const, count: summary.offline, color: "#94a3b8" },
+    { label: "Running" as const, count: summary.running, color: isDark ? "#00e676" : "#00c853" },
+    { label: "Idle" as const, count: summary.idle, color: isDark ? "#ffca28" : "#f59e0b" },
+    { label: "Stopped" as const, count: summary.stopped, color: isDark ? "#ff2e2e" : "#ef4444" },
+    { label: "Offline" as const, count: summary.offline, color: isDark ? "#94a3b8" : "#64748b" },
   ];
 
   const stateIcon = (state: LiveState, size = "h-4 w-4") =>
@@ -256,7 +290,7 @@ export default function MachineLiveStatusPage() {
       style={{
         fontSize: fonts.xs,
         borderColor: colors.border,
-        color: active ? "#00e676" : colors.textMuted,
+        color: active ? (isDark ? "#00e676" : "#008f47") : colors.textMuted,
       }}
       className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-bold"
     >
@@ -288,32 +322,32 @@ export default function MachineLiveStatusPage() {
           return {
             pct: summary.total > 0 ? 100 : 0,
             label: "TOTAL",
-            color: "#3b82f6",
+            color: isDark ? "#38bdf8" : "#0284c7",
           };
         case "Idle":
           return {
             pct: pct(summary.idle),
             label: "IDLE",
-            color: "#ffca28",
+            color: isDark ? "#ffd54f" : "#b45309",
           };
         case "Stopped":
           return {
             pct: pct(summary.stopped),
             label: "STOPPED",
-            color: "#ff2e2e",
+            color: isDark ? "#ff5252" : "#dc2626",
           };
         case "Offline":
           return {
             pct: pct(summary.offline),
             label: "OFFLINE",
-            color: "#94a3b8",
+            color: isDark ? "#cbd5e1" : "#475569",
           };
         case "Running":
         default:
           return {
             pct: pct(summary.running),
             label: "RUNNING",
-            color: hoveredStat === "Running" ? "#00d26a" : colors.textPrimary,
+            color: hoveredStat === "Running" ? (isDark ? "#00f57a" : "#008f47") : colors.textPrimary,
           };
       }
     })();
@@ -331,7 +365,7 @@ export default function MachineLiveStatusPage() {
               cy={size / 2}
               r={radius}
               fill="transparent"
-              stroke="rgba(148, 163, 184, 0.15)"
+              stroke={isDark ? "rgba(148, 163, 184, 0.16)" : "rgba(148, 163, 184, 0.25)"}
               strokeWidth={strokeWidth}
             />
             {summary.total > 0 &&
@@ -469,7 +503,6 @@ export default function MachineLiveStatusPage() {
             <h1 style={{ fontSize: fonts.xl, color: colors.textPrimary }} className="font-extrabold leading-none">
               Live Machine Status
             </h1>
-          
           </div>
         </div>
 
@@ -539,7 +572,6 @@ export default function MachineLiveStatusPage() {
             } gap-3`}
           >
             {kpis.map((k) => {
-              const st = k.state ? getStateStyle(k.state, mode) : null;
               const isHovered = hoveredStat === k.label;
               return (
                 <div
@@ -547,21 +579,29 @@ export default function MachineLiveStatusPage() {
                   onMouseEnter={() => setHoveredStat(k.label)}
                   onMouseLeave={() => setHoveredStat(null)}
                   style={{
-                    background: st ? st.cardBg : k.defaultCardBg,
-                    borderColor: isHovered ? k.color : st ? st.border : k.defaultBorder,
+                    background: k.cardBg,
+                    borderColor: isHovered ? k.accentColor : k.borderColor,
+                    boxShadow: isHovered ? k.badgeShadow : undefined,
                   }}
                   className="border rounded-2xl px-4 py-3.5 flex items-center gap-3.5 transition-all duration-200 hover:scale-[1.02] cursor-pointer"
                 >
                   <div
-                    style={{ backgroundColor: k.iconBg, color: k.color }}
+                    style={{
+                      background: k.badgeBg,
+                      color: k.badgeText,
+                      boxShadow: k.badgeShadow,
+                    }}
                     className="h-11 w-11 rounded-xl flex items-center justify-center shrink-0"
                   >
                     {k.icon}
                   </div>
                   <div className="min-w-0">
                     <p
-                      style={{ fontSize: fonts.xs, color: colors.textSecondary }}
-                      className="font-semibold leading-tight truncate"
+                      style={{
+                        fontSize: fonts.xs,
+                        color: isDark ? "#e2e8f0" : "#334155",
+                      }}
+                      className="font-bold leading-tight truncate"
                     >
                       {k.label}
                     </p>
@@ -573,7 +613,7 @@ export default function MachineLiveStatusPage() {
                         {k.count}
                       </span>
                       <span
-                        style={{ fontSize: fonts.sm, color: k.color }}
+                        style={{ fontSize: fonts.sm, color: k.accentColor }}
                         className="font-extrabold leading-none"
                       >
                         {k.pct}%
@@ -874,9 +914,9 @@ export default function MachineLiveStatusPage() {
                   {/* Metric Summary Cards */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     {[
-                      { label: "Run Time", value: `${runMins} mins`, sub: formatDuration(day.runtime_min * 60), accent: "#00e676" },
-                      { label: "Idle Time", value: `${idleMins} mins`, sub: formatDuration(day.idle_min * 60), accent: "#ffca28" },
-                      { label: "Power On Count", value: formatCount(selected.on_count), sub: "Cycles today", accent: "#3b82f6" },
+                      { label: "Run Time", value: `${runMins} mins`, sub: formatDuration(day.runtime_min * 60), accent: isDark ? "#00e676" : "#008f47" },
+                      { label: "Idle Time", value: `${idleMins} mins`, sub: formatDuration(day.idle_min * 60), accent: isDark ? "#ffca28" : "#b45309" },
+                      { label: "Power On Count", value: formatCount(selected.on_count), sub: "Cycles today", accent: isDark ? "#38bdf8" : "#0284c7" },
                       { label: "Run Count", value: formatCount(selected.run_count), sub: "Starts today", accent: colors.accent },
                     ].map((item) => (
                       <div
@@ -968,10 +1008,10 @@ export default function MachineLiveStatusPage() {
                                   <td style={{ fontSize: fonts.xs, color: colors.textPrimary }} className="py-2.5 px-3 font-mono font-bold whitespace-nowrap">
                                     {roundMin(s.uptime_min).toLocaleString()}
                                   </td>
-                                  <td style={{ fontSize: fonts.xs, color: "#00e676" }} className="py-2.5 px-3 font-mono font-bold whitespace-nowrap">
+                                  <td style={{ fontSize: fonts.xs, color: isDark ? "#00e676" : "#008f47" }} className="py-2.5 px-3 font-mono font-bold whitespace-nowrap">
                                     {roundMin(s.runtime_min).toLocaleString()}
                                   </td>
-                                  <td style={{ fontSize: fonts.xs, color: "#ffca28" }} className="py-2.5 px-3 font-mono font-bold whitespace-nowrap">
+                                  <td style={{ fontSize: fonts.xs, color: isDark ? "#ffca28" : "#b45309" }} className="py-2.5 px-3 font-mono font-bold whitespace-nowrap">
                                     {roundMin(s.idle_min).toLocaleString()}
                                   </td>
                                   <td className="py-2.5 px-3 whitespace-nowrap">
