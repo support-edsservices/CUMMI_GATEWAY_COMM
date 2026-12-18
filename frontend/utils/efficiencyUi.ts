@@ -1,0 +1,68 @@
+// frontend/utils/efficiencyUi.ts
+// Shared types + helpers for the Day-wise and Month-wise efficiency pages.
+
+import { formatDuration } from "@/utils/machineFormat";
+
+export interface Metrics {
+  scheduled_min: number;
+  uptime_min: number;
+  runtime_min: number;
+  idle_min: number;
+  uptime_pct: number;
+  efficiency_pct: number;
+  idle_pct: number;
+}
+
+export interface ShiftOption {
+  shift_type: number;
+  name: string;
+  scheduled_min: number;
+}
+
+export const DEFAULT_SHIFTS: ShiftOption[] = [
+  { shift_type: 1, name: "Day Overall", scheduled_min: 1440 },
+  { shift_type: 2, name: "General Shift", scheduled_min: 480 },
+  { shift_type: 3, name: "Shift 1", scheduled_min: 480 },
+  { shift_type: 4, name: "Shift 2", scheduled_min: 480 },
+  { shift_type: 5, name: "Shift 3", scheduled_min: 480 },
+];
+
+// Line / bar colours, assigned to machines in order
+export const LINE_COLORS = [
+  "#22d3ee", "#a3e635", "#4ade80", "#ef4444", "#a855f7",
+  "#f59e0b", "#6366f1", "#f472b6", "#14b8a6", "#fb923c",
+  "#60a5fa", "#e879f9",
+];
+export const PLANT_COLOR = "#f8fafc";
+
+export const todayStr = () => new Date().toLocaleDateString("en-CA");
+
+// Same tiers as the history heat-map: < 25 critical, < 50 moderate, >= 50 optimal
+export const tierText = (pct: number) =>
+  pct < 25 ? "#fb7185" : pct < 50 ? "#fbbf24" : "#34d399";
+export const tierBg = (pct: number) =>
+  pct < 25
+    ? "rgba(244,63,94,0.16)"
+    : pct < 50
+    ? "rgba(245,158,11,0.16)"
+    : "rgba(16,185,129,0.16)";
+
+export const fmtPct = (v: number | null | undefined) =>
+  v === null || v === undefined ? "–" : `${v.toFixed(1)}%`;
+
+// minutes -> "12h 30m" (uses the project's formatDuration, which takes seconds)
+export const fmtMin = (min: number) => formatDuration(Math.round((min || 0) * 60));
+
+type CsvCell = string | number | null;
+
+export function downloadCsv(filename: string, headers: string[], rows: CsvCell[][]) {
+  const esc = (v: CsvCell) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const csv = [headers.map(esc).join(","), ...rows.map((r) => r.map(esc).join(","))].join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}

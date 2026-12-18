@@ -54,7 +54,7 @@ export const SIDEBAR_NAVIGATION: NavItem[] = [
     id: "reports",
     label: "Reports",
     href: "/reports",
-    icon: Gauge,
+    icon: FileBarChart2, // Changed from Gauge (fits general reports better)
     badge: "",
   },
   {
@@ -64,67 +64,26 @@ export const SIDEBAR_NAVIGATION: NavItem[] = [
     icon: GanttChart,
     badge: "",
   },
-  // {
-  //   id: "active-alarms",
-  //   label: "Active Alarms",
-  //   href: "/alerts",
-  //   icon: BellRing,
-  //   badge: "",
-  // },
-  // {
-  //   id: "telemetry-detail",
-  //   label: "Cycle & Axis Inspector",
-  //   href: "/telemetry",
-  //   icon: Activity,
-  //   children: [
-  //     {
-  //       id: "cycle-timers",
-  //       label: "Cycle Timers",
-  //       href: "/telemetry",
-  //       icon: Clock,
-  //     },
-  //   ],
-  // },
-  // {
-  //   id: "reports",
-  //   label: "Reports",
-  //   href: "/reports/daily",
-  //   icon: FileBarChart2,
-  //   children: [
-  //     {
-  //       id: "daily",
-  //       label: "Daily",
-  //       href: "/reports/daily",
-  //       icon: CalendarDays,
-  //     },
-  //     {
-  //       id: "Monthly",
-  //       label: "Monthly",
-  //       href: "/reports/monthly",
-  //       icon: CalendarRange,
-  //     },
-  //   ],
-  // },
-  // {
-  //   id: "AlarmsReports",
-  //   label: "Alarms Reports",
-  //   href: "/alarm-report/alarm",
-  //   icon: ShieldAlert,
-  //   children: [
-  //     {
-  //       id: "Trends",
-  //       label: "Alarm Dashboard",
-  //       href: "/alarm-report/alarmDetailsGraph",
-  //       icon: BarChart3,
-  //     },
-  //     {
-  //       id: "History",
-  //       label: "Alarm History",
-  //       href: "/alarm-report/alarm",
-  //       icon: History,
-  //     },
-  //   ],
-  // },
+  {
+    id: "Machine Efficiency",
+    label: "Machine Efficiency",
+    href: "/machine-efficiency/daywise",
+    icon: Gauge, // Changed from duplicate GanttChart (fits efficiency metrics)
+    children: [
+      {
+        id: "daywise",
+        label: "Daywise Report",
+        href: "/machine-efficiency/daywise",
+        icon: CalendarDays, // Changed from Database
+      },
+      {
+        id: "monthwise",
+        label: "Monthwise Report",
+        href: "/machine-efficiency/monthwise",
+        icon: CalendarRange, // Changed from Database
+      },
+    ],
+  },
   {
     id: "Configurations",
     label: "Configurations",
@@ -141,7 +100,7 @@ export const SIDEBAR_NAVIGATION: NavItem[] = [
         id: "Shift Entry",
         label: "Shift Entry",
         href: "/configurations/shiftentry",
-        icon: Database,
+        icon: Clock, // Changed from Database (fits shifts/schedules)
       },
     ],
   },

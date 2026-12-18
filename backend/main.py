@@ -22,6 +22,7 @@ from routes.timeline.timeline_routes import router as timeline_router
 from routes.machine.meter_wise_routes import router as machine_meter_router
 from routes.machine.live_routes import router as machine_live_router
 from routes.machine.history_routes import router as machine_history_router
+from routes.machine.efficiency_routes import router as machine_efficiency_router
 
 
 
@@ -57,6 +58,8 @@ app.include_router(machine_meter_router)
 # Master Routes
 app.include_router(machine_master_router)
 app.include_router(shift_router)
+
+app.include_router(machine_efficiency_router)
 
 app.include_router(machine_live_router)
 app.include_router(machine_history_router)
