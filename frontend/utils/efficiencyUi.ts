@@ -67,25 +67,36 @@ export const MONTHS = [
 
 // Line colours, assigned to machines in order
 export const LINE_COLORS = [
-  "#22d3ee", "#a3e635", "#4ade80", "#ef4444", "#a855f7",
-  "#f59e0b", "#6366f1", "#f472b6", "#14b8a6", "#fb923c",
-  "#60a5fa", "#e879f9",
+  "#0e7490", // muted cyan
+  "#65a30d", // muted lime
+  "#15803d", // muted green
+  "#b91c1c", // muted red
+  "#7e22ce", // muted purple
+  "#b45309", // muted amber
+  "#4338ca", // muted indigo
+  "#be185d", // muted pink
+  "#0f766e", // muted teal
+  "#c2410c", // muted orange
+  "#1d4ed8", // muted blue
+  "#a21caf", // muted fuchsia
 ];
-export const PLANT_COLOR_DARK = "#f8fafc";
-export const PLANT_COLOR_LIGHT = "#0f172a";
+export const PLANT_COLOR_LIGHT = "#334155"; // soft dark slate
+export const PLANT_COLOR_DARK = "#cbd5e1";
 
 // Calibri only - put this <style> inside the page wrapper that has className="eff-page"
 export const CALIBRI_CSS = `.eff-page, .eff-page * { font-family: Calibri, Carlito, sans-serif !important; }`;
 
 // Same tiers as the history heat-map: < 25 critical, < 50 moderate, >= 50 optimal
+// Muted tier text colors for the stat cards & table
 export const tierText = (pct: number) =>
-  pct < 25 ? "#fb7185" : pct < 50 ? "#fbbf24" : "#34d399";
+  pct < 25 ? "#e11d48" : pct < 50 ? "#d97706" : "#059669";
+
 export const tierBg = (pct: number) =>
   pct < 25
-    ? "rgba(244,63,94,0.16)"
+    ? "rgba(225,29,72,0.10)"
     : pct < 50
-    ? "rgba(245,158,11,0.16)"
-    : "rgba(16,185,129,0.16)";
+    ? "rgba(217,119,6,0.10)"
+    : "rgba(5,150,105,0.10)";
 
 export const fmtPct = (v: number | null | undefined) =>
   v === null || v === undefined ? "–" : `${v.toFixed(1)}%`;

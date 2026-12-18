@@ -15,6 +15,8 @@ import {
 import { useTheme } from "@/context/ThemeContext";
 import {
   LINE_COLORS,
+  PLANT_COLOR_DARK,
+  PLANT_COLOR_LIGHT,
   TrendResponse,
   downloadCsv,
   fmtMin,
