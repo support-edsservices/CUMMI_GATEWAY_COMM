@@ -239,8 +239,7 @@ export default function EfficiencyTrendView({
                       name={s.name}
                       type="monotone"
                       stroke={s.color}
-                      strokeWidth={s.isPlant ? 3 : 2}
-                      strokeDasharray={s.isPlant ? "6 4" : undefined}
+                      strokeWidth={s.isPlant ? 2.2 : 1.6}
                       dot={{ r: s.isPlant ? 4 : 3 }}
                       activeDot={{ r: 6 }}
                       connectNulls={false}

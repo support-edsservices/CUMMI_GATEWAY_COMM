@@ -55,8 +55,8 @@ const FONT_SCALE_MAP: Record<FontScale, ThemeFontSizes> = {
     base: "0.95rem", // 14px
     lg: "1.125rem",       // 16px
     xl: "1.375rem",   // 18px
-    "2xl": "1.65rem",// 22px
-    "3xl": "1.75rem", // 28px
+    "2xl": "1.45rem",// 22px
+    "3xl": "1.55rem", // 28px
   },
   default: {
     xs: "0.85rem",    // 12px
@@ -64,8 +64,8 @@ const FONT_SCALE_MAP: Record<FontScale, ThemeFontSizes> = {
     base: "1rem",     // 16px
     lg: "1.225rem",   // 18px
     xl: "1.35rem",    // 20px
-    "2xl": "1.8rem",  // 24px
-    "3xl": "1.975rem",// 30px
+    "2xl": "1.5rem",  // 24px
+    "3xl": "1.75rem",// 30px
   },
   large: {
     xs: "0.975rem",   // 14px
@@ -73,8 +73,8 @@ const FONT_SCALE_MAP: Record<FontScale, ThemeFontSizes> = {
     base: "1.225rem", // 18px
     lg: "1.35rem",    // 21.6px (Great for TV screens)
     xl: "1.6rem",     // 25.6px
-    "2xl": "2rem",    // 32px
-    "3xl": "2.4rem",  // 40px
+    "2xl": "1.7rem",    // 32px
+    "3xl": "2rem",  // 40px
   },
 };
 
