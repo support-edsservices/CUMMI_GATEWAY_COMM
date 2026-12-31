@@ -1,6 +1,6 @@
 "use client";
 
-// First page: Shift 1 / 2 / 3 of today for all machines together. Data: /api/home/shifts
+// First page: Shift 1 / 2 / 3 of today and the day total, for all machines together. Data: /api/home/shifts
 // Efficiency = run time of all machines / (shift time x number of machines), as "Total Plant".
 
 import React from "react";
@@ -24,6 +24,7 @@ interface ShiftsResponse {
   date_label: string;
   machine_count: number;
   shifts: ShiftItem[];
+  day_total?: ShiftItem | null; // the whole day (Day Overall)
 }
 
 const BAR_COLORS = ["#10b981", "#3b82f6", "#a855f7"];
@@ -32,6 +33,16 @@ export default function HomeShiftSummary({ refreshKey }: { refreshKey: number })
   const { fonts, colors } = useTheme();
   const { data, error } = usePolledJson<ShiftsResponse>(`${BASE_URL}/api/home/shifts`, refreshKey);
   const muted = { fontSize: fonts.xs, color: colors.textMuted };
+  const total = data?.day_total;
+
+  const bar = (pct: number, color: string, className: string) => (
+    <div style={{ backgroundColor: colors.chartBarBg }} className={`h-2 rounded-full overflow-hidden ${className}`}>
+      <div
+        style={{ width: `${Math.min(100, pct)}%`, backgroundColor: color }}
+        className="h-full rounded-full"
+      />
+    </div>
+  );
 
   return (
     <section
@@ -91,18 +102,7 @@ export default function HomeShiftSummary({ refreshKey }: { refreshKey: number })
                 >
                   {s.efficiency_pct}%
                 </p>
-                <div
-                  style={{ backgroundColor: colors.chartBarBg }}
-                  className="h-2 w-full max-w-[150px] rounded-full overflow-hidden"
-                >
-                  <div
-                    style={{
-                      width: `${Math.min(100, s.efficiency_pct)}%`,
-                      backgroundColor: BAR_COLORS[i % BAR_COLORS.length],
-                    }}
-                    className="h-full rounded-full"
-                  />
-                </div>
+                {bar(s.efficiency_pct, BAR_COLORS[i % BAR_COLORS.length], "w-full max-w-[150px]")}
                 <p
                   style={{ fontSize: fonts.xs, color: colors.textSecondary }}
                   className="font-bold leading-tight"
@@ -113,6 +113,31 @@ export default function HomeShiftSummary({ refreshKey }: { refreshKey: number })
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* DAY TOTAL */}
+      {total && (
+        <div
+          style={{ borderColor: colors.border }}
+          className="border-t pt-2.5 flex items-center gap-3"
+          title="The whole day, all machines. Avg run = average run time of one machine"
+        >
+          <div className="shrink-0">
+            <p style={{ fontSize: fonts.sm, color: colors.textPrimary }} className="font-extrabold leading-tight">
+              Day Total
+            </p>
+            <p style={muted} className="font-semibold whitespace-nowrap">
+              {total.start} – {total.end}
+            </p>
+          </div>
+          {bar(total.efficiency_pct, colors.accent, "flex-1 min-w-0")}
+          <p style={{ fontSize: fonts["2xl"], color: colors.textPrimary }} className="font-extrabold leading-none">
+            {total.efficiency_pct}%
+          </p>
+          <p style={{ fontSize: fonts.xs, color: colors.textSecondary }} className="font-bold leading-tight text-right">
+            Avg run: {fmtMin(total.average_run_min)}
+          </p>
         </div>
       )}
     </section>

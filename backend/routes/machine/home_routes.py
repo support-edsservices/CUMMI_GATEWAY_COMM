@@ -5,7 +5,7 @@ The two panels at the bottom of the first page.
   GET /api/home/efficiency?view=day                         every hour of today
   GET /api/home/efficiency?view=month                       every date of this month
   GET /api/home/efficiency?view=custom&from=...&to=...      every date of the selected range
-  GET /api/home/shifts                                      Shift 1 / 2 / 3 of today, all machines
+  GET /api/home/shifts                                      Shift 1 / 2 / 3 and the day total, all machines
 
 Efficiency = run time / scheduled time, the same rule as the Machine Efficiency pages.
   month, custom, shifts -> MachineOptimizer.dbo.MachineDataDayWise
@@ -255,16 +255,15 @@ def home_efficiency(
 @router.get("/shifts")
 def home_shifts() -> dict[str, Any]:
     """
-    Every shift of today for all machines together (the 'Total Plant' rule):
+    Every shift of today and the whole day, for all machines together (the 'Total Plant' rule):
     efficiency = run time of all machines / (shift time x number of machines).
+    day_total is the 'Day Overall' row of the table, the same run time as the machine cards.
     """
     now = now_local()
     machines = _machines_or_503()
     try:
         day = _production_day(now)
-        windows = [
-            w for w in _get_shift_windows_for_date(day) if w["shift_type"] in SUMMARY_SHIFT_TYPES
-        ]
+        windows = {w["shift_type"]: w for w in _get_shift_windows_for_date(day)}
         scheduled = load_shift_windows(day, now)
     except Exception as exc:
         raise _setup_error(exc)
@@ -274,21 +273,27 @@ def home_shifts() -> dict[str, Any]:
         raise HTTPException(status_code=503, detail=f"Could not read the daywise table: {exc}")
 
     count = len(machines)
-    shifts = []
-    for w in windows:
-        shift_type = w["shift_type"]
+
+    def item(shift_type: int) -> dict[str, Any] | None:
+        w = windows.get(shift_type)
+        if w is None:
+            return None  # no valid timing in Shift Entry
         run_min = (
             sum(daywise.get(m["machine_id"], {}).get(shift_type, (0.0, 0.0))[1] for m in machines) / 60.0
         )
-        shifts.append(
-            {
-                "shift_type": shift_type,
-                "name": w["name"],
-                "start": w["start"].strftime("%H:%M"),
-                "end": w["end"].strftime("%H:%M"),
-                "status": "upcoming" if now < w["start"] else "running" if now < w["end"] else "done",
-                "efficiency_pct": _pct(run_min, scheduled.get(shift_type, 0.0) * count),
-                "average_run_min": round(run_min / count, 1) if count else 0.0,
-            }
-        )
-    return {"date_label": day.strftime("%d %b %Y"), "machine_count": count, "shifts": shifts}
+        return {
+            "shift_type": shift_type,
+            "name": w["name"],
+            "start": w["start"].strftime("%H:%M"),
+            "end": w["end"].strftime("%H:%M"),
+            "status": "upcoming" if now < w["start"] else "running" if now < w["end"] else "done",
+            "efficiency_pct": _pct(run_min, scheduled.get(shift_type, 0.0) * count),
+            "average_run_min": round(run_min / count, 1) if count else 0.0,
+        }
+
+    return {
+        "date_label": day.strftime("%d %b %Y"),
+        "machine_count": count,
+        "shifts": [s for s in map(item, SUMMARY_SHIFT_TYPES) if s],
+        "day_total": item(DAY_OVERALL_SHIFT_TYPE),
+    }

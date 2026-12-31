@@ -516,56 +516,6 @@ export default function MachineLiveStatusPage() {
 
   return (
     <div className="w-full space-y-2">
-      {/* HEADER */}
-      <div
-        style={{ backgroundColor: colors.bgCard, borderColor: colors.border }}
-        className="border rounded-2xl px-4 py-2 flex flex-wrap items-center justify-between gap-3"
-      >
-        <div className="flex items-center gap-3">
-          <Cpu style={{ color: colors.accent }} className="h-5 w-5" />
-          <div>
-            <h1 style={{ fontSize: fonts.xl, color: colors.textPrimary }} className="font-extrabold leading-none">
-              Live Machine Status
-            </h1>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <div
-            style={{ backgroundColor: colors.bgPrimary, borderColor: colors.border }}
-            className="inline-flex items-center p-0.5 rounded-xl border"
-          >
-            {(["card", "table"] as const).map((v) => (
-              <button
-                key={v}
-                onClick={() => setViewMode(v)}
-                style={{
-                  backgroundColor: viewMode === v ? colors.accent : "transparent",
-                  color: viewMode === v ? "#ffffff" : colors.textSecondary,
-                  fontSize: fonts.xs,
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold transition cursor-pointer"
-              >
-                {v === "card" ? <LayoutGrid className="h-3.5 w-3.5" /> : <TableIcon className="h-3.5 w-3.5" />}
-                <span>{v === "card" ? "Cards" : "Table"}</span>
-              </button>
-            ))}
-          </div>
-          <button
-            onClick={() => {
-              fetchLive();
-              setRefreshKey((n) => n + 1);
-            }}
-            disabled={isRefreshing}
-            style={{ backgroundColor: colors.bgPrimary, borderColor: colors.border, color: colors.textPrimary, fontSize: fonts.xs }}
-            className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border font-bold hover:opacity-85 cursor-pointer disabled:opacity-50"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
-            <span>Refresh</span>
-          </button>
-        </div>
-      </div>
-
       {errorMsg && (
         <div className="p-3 rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-400 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -591,8 +541,55 @@ export default function MachineLiveStatusPage() {
       <div className="flex flex-col lg:flex-row items-stretch gap-3">
         <div
           style={{ backgroundColor: colors.bgCard, borderColor: colors.border }}
-          className="flex-1 border rounded-2xl p-2.5 sm:p-4 flex items-center"
+          className="flex-1 min-w-0 border rounded-2xl px-2.5 sm:px-4 py-2.5 flex flex-col justify-between gap-2.5"
         >
+          {/* Title, Cards / Table and Refresh */}
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+            <div className="flex items-center gap-3">
+              <Cpu style={{ color: colors.accent }} className="h-5 w-5" />
+              <div>
+                <h1 style={{ fontSize: fonts.xl, color: colors.textPrimary }} className="font-extrabold leading-none">
+                  Live Machine Status
+                </h1>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <div
+                style={{ backgroundColor: colors.bgPrimary, borderColor: colors.border }}
+                className="inline-flex items-center p-0.5 rounded-xl border"
+              >
+                {(["card", "table"] as const).map((v) => (
+                  <button
+                    key={v}
+                    onClick={() => setViewMode(v)}
+                    style={{
+                      backgroundColor: viewMode === v ? colors.accent : "transparent",
+                      color: viewMode === v ? "#ffffff" : colors.textSecondary,
+                      fontSize: fonts.xs,
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold transition cursor-pointer"
+                  >
+                    {v === "card" ? <LayoutGrid className="h-3.5 w-3.5" /> : <TableIcon className="h-3.5 w-3.5" />}
+                    <span>{v === "card" ? "Cards" : "Table"}</span>
+                  </button>
+                ))}
+              </div>
+              <button
+                onClick={() => {
+                  fetchLive();
+                  setRefreshKey((n) => n + 1);
+                }}
+                disabled={isRefreshing}
+                style={{ backgroundColor: colors.bgPrimary, borderColor: colors.border, color: colors.textPrimary, fontSize: fonts.xs }}
+                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border font-bold hover:opacity-85 cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
+                <span>Refresh</span>
+              </button>
+            </div>
+          </div>
+
           <div
             className={`w-full grid grid-cols-2 ${
               kpis.length > 4 ? "xl:grid-cols-5" : "sm:grid-cols-4"
