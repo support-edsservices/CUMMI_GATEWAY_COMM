@@ -56,17 +56,17 @@ const toMetrics = (r: ReportRow, shiftTotalMin?: number) => {
   const runPct = r.run_pct;
   // Enforce Idle % = 100% - Running % across all views
   const idlePct = Number(Math.max(100 - runPct, 0).toFixed(1));
-  const idleMins =
+  const idleMin =
     shiftTotalMin && shiftTotalMin > 0
-      ? Math.round(Math.max(shiftTotalMin - r.runtime_min, 0))
-      : Math.round(r.idle_min);
+      ? Math.max(shiftTotalMin - r.runtime_min, 0)
+      : r.idle_min;
 
   return {
     uptimeStr: formatDuration(Math.round(r.uptime_min * 60)),
     uptimePct: r.uptime_pct,
     runStr: formatDuration(Math.round(r.runtime_min * 60)),
     runPct,
-    idleMins,
+    idleStr: formatDuration(Math.round(idleMin * 60)),
     idlePct,
   };
 };
@@ -261,7 +261,7 @@ export default function MachineHistoryPage() {
         uptimeStr: item.uptimeStr,
         uptimePct: item.uptimePct,
         runStr: item.runStr,
-        idleMins: item.idleMins,
+        idleStr: item.idleStr,
       })),
     [filteredItems]
   );
@@ -274,7 +274,7 @@ export default function MachineHistoryPage() {
       `Uptime % (${selectedShiftName} total)`,
       "Total Running Time",
       `Running % (${selectedShiftName} total)`,
-      "Idle Minutes",
+      "Total Idle Time",
       "Idle % (100% - Running %)",
     ];
     const rows = filteredItems.map((r) => [
@@ -283,7 +283,7 @@ export default function MachineHistoryPage() {
       `${r.uptimePct}%`,
       `"${r.runStr}"`,
       `${r.runPct}%`,
-      `${r.idleMins} mins`,
+      `"${r.idleStr}"`,
       `${r.idlePct}%`,
     ]);
     const csv = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
@@ -500,7 +500,7 @@ export default function MachineHistoryPage() {
                   <strong style={{ fontSize: fonts.sm, color: colors.textPrimary }}>{inspectedItem.title}</strong>
                   <span>Uptime: <strong style={{ color: colors.textPrimary }}>{inspectedItem.uptimeStr} ({inspectedItem.uptimePct}%)</strong></span>
                   <span>Running: <strong className="text-emerald-400">{inspectedItem.runStr} ({inspectedItem.runPct}%)</strong></span>
-                  <span>Idle: <strong className="text-amber-400">{inspectedItem.idleMins.toLocaleString()} mins ({inspectedItem.idlePct}%)</strong></span>
+                  <span>Idle: <strong className="text-amber-400">{inspectedItem.idleStr} ({inspectedItem.idlePct}%)</strong></span>
                 </>
               ) : (
                 <span>Hover or tap any tile to inspect it.</span>
@@ -561,7 +561,7 @@ export default function MachineHistoryPage() {
                     const p = props?.payload;
                     return name === "Running %"
                       ? [`${value}% (${p?.runStr ?? ""}) | Uptime: ${p?.uptimePct ?? 0}% (${p?.uptimeStr ?? ""})`, "Running"]
-                      : [`${value}% (${p?.idleMins ?? 0} mins)`, "Idle (100% - Running)"];
+                      : [`${value}% (${p?.idleStr ?? ""})`, "Idle (100% - Running)"];
                   }}
                 />
                 <Legend wrapperStyle={{ fontSize: 12, paddingTop: 12 }} />
@@ -583,7 +583,7 @@ export default function MachineHistoryPage() {
                   <Th>Machine</Th>
                   <Th>Uptime (%)</Th>
                   <Th>Total Running Time (%)</Th>
-                  <Th>Idle Minutes (%)</Th>
+                  <Th>Total Idle Time (%)</Th>
                 </tr>
               </thead>
               <tbody>
@@ -612,7 +612,7 @@ export default function MachineHistoryPage() {
                           <span style={{ backgroundColor: t.bg, color: t.text }} className={badge}>{item.runPct}%</span>
                         </Td>
                         <Td>
-                          {item.idleMins.toLocaleString()} mins
+                          {item.idleStr}
                           <span className={`${badge} bg-amber-500/15 text-amber-400`}>{item.idlePct}%</span>
                         </Td>
                       </tr>

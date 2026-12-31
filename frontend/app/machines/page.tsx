@@ -672,7 +672,7 @@ export default function MeterWisePage() {
             <div className="flex items-center justify-between gap-2">
               <span
                 style={{ fontSize: fonts.xs, color: colors.textSecondary }}
-                className="font-bold uppercase tracking-wider"
+                className="font-bold uppercase"
               >
                 Status
               </span>
@@ -727,7 +727,7 @@ export default function MeterWisePage() {
               <div>
                 <p
                   style={{ fontSize: fonts.xs, color: colors.textSecondary }}
-                  className="font-bold uppercase tracking-wider"
+                  className="font-bold uppercase"
                 >
                   Total Uptime Today
                 </p>
@@ -766,7 +766,7 @@ export default function MeterWisePage() {
               <div>
                 <p
                   style={{ fontSize: fonts.xs, color: colors.textSecondary }}
-                  className="font-bold uppercase tracking-wider"
+                  className="font-bold uppercase"
                 >
                   Total Runtime Today
                 </p>
@@ -805,7 +805,7 @@ export default function MeterWisePage() {
               <div>
                 <p
                   style={{ fontSize: fonts.xs, color: colors.textSecondary }}
-                  className="font-bold uppercase tracking-wider"
+                  className="font-bold uppercase"
                 >
                   Total Idle Today
                 </p>
@@ -844,7 +844,7 @@ export default function MeterWisePage() {
               <div>
                 <p
                   style={{ fontSize: fonts.xs, color: colors.textSecondary }}
-                  className="font-bold uppercase tracking-wider"
+                  className="font-bold uppercase"
                 >
                   This Month Running
                 </p>
