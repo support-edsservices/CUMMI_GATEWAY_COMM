@@ -25,6 +25,7 @@ from routes.machine.history_routes import router as machine_history_router
 from routes.machine.efficiency_routes import router as machine_efficiency_router
 from routes.machine.status_routes import router as machine_status_router
 from routes.machine.downtime_routes import router as downtime_router
+from routes.machine.home_routes import router as home_router
 
 
 
@@ -67,6 +68,7 @@ app.include_router(machine_live_router)
 app.include_router(machine_history_router)
 app.include_router(machine_status_router)
 app.include_router(downtime_router)
+app.include_router(home_router)
 
 
 @app.get("/health")

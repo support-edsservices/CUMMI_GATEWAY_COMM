@@ -81,6 +81,22 @@ export const LINE_COLORS = [
   "#a21caf", // muted fuchsia
 ];
 
+// The same colours in the same order, brighter: for thin lines on the dark background
+export const LINE_COLORS_DARK = [
+  "#22b8ff", // cyan
+  "#c6f24e", // lime
+  "#22c55e", // green
+  "#ff6b6b", // red
+  "#c084fc", // purple
+  "#fbbf24", // amber
+  "#818cf8", // indigo
+  "#f472b6", // pink
+  "#2dd4bf", // teal
+  "#fb923c", // orange
+  "#60a5fa", // blue
+  "#e879f9", // fuchsia
+];
+
 // Same tiers as the history heat-map: < 25 critical, < 50 moderate, >= 50 optimal
 // Muted tier text colors for the stat cards & table
 export const tierText = (pct: number) =>

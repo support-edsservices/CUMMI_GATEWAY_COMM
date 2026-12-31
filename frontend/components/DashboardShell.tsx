@@ -120,7 +120,7 @@ export default function DashboardShell({
         <Topbar onToggleSidebar={handleToggleSidebar} statusWarnings={statusWarnings} />
 
         {/* Full-bleed responsive container (No max-w-7xl cap for TV screens) */}
-        <main className="flex-1 w-full p-2 md:p-3 xl:p-4">{children}</main>
+        <main className="flex-1 w-full p-1 md:p-2 xl:p-2">{children}</main>
       </div>
     </div>
   );

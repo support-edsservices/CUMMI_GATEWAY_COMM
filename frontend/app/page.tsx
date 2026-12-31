@@ -19,6 +19,8 @@ import {
 import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/context/AuthContext";
 import { BASE_URL } from "@/ENUM";
+import HomeEfficiencyChart from "@/components/HomeEfficiencyChart";
+import HomeShiftSummary from "@/components/HomeShiftSummary";
 import {
   LiveState,
   formatAge,
@@ -105,6 +107,7 @@ export default function MachineLiveStatusPage() {
 
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0); // the Refresh button also reloads the third row
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const isFirstLoad = useRef(true);
@@ -309,7 +312,7 @@ export default function MachineLiveStatusPage() {
 
   // Clean Donut Chart on the right of KPI row (defaults to Running %, updates dynamically on stat/slice hover)
   const FleetDonutCard = () => {
-    const size = 112;
+    const size = 116;
     const strokeWidth = 17;
     const radius = (size - strokeWidth) / 2;
     const circumference = 2 * Math.PI * radius;
@@ -414,8 +417,8 @@ export default function MachineLiveStatusPage() {
               {centerDisplay.pct}%
             </span>
             <span
-              style={{ fontSize: "9px", color: colors.textMuted }}
-              className="font-bold uppercase tracking-wider mt-1 truncate max-w-[68px]"
+              style={{ fontSize: "14px", color: colors.textMuted }}
+              className="font-bold uppercase  mt-1 truncate max-w-[68px]"
             >
               {centerDisplay.label}
             </span>
@@ -449,7 +452,7 @@ export default function MachineLiveStatusPage() {
             : undefined
         }
         style={{ background: st.cardBg, borderColor: st.border }}
-        className={`rounded-xl border p-4 flex flex-col justify-between gap-3.5 text-left transition-all ${
+        className={`rounded-xl border py-3 px-4 flex flex-col justify-between gap-2 text-left transition-all ${
           ENABLE_MACHINE_DETAILS_MODAL
             ? "hover:scale-[1.02] hover:shadow-lg cursor-pointer focus:outline-none"
             : ""
@@ -476,11 +479,11 @@ export default function MachineLiveStatusPage() {
           <span>{m.state}</span>
         </div>
 
-        <div style={{ borderColor: colors.border }} className="pt-2.5 border-t w-full space-y-2">
+        <div style={{ borderColor: colors.border }} className=" border-t w-full space-y-2">
           <div className="flex items-center justify-between gap-2">
             <span style={{ fontSize: fonts.xs, color: colors.textMuted }} className="font-medium flex items-center gap-1.5">
               <Clock className="h-3.5 w-3.5" />
-              Run / {basisLabel} today
+              Total Run today
             </span>
             <span style={{ fontSize: fonts.base, color: colors.textPrimary }} className="font-extrabold whitespace-nowrap">
               {runMins.toLocaleString()}
@@ -512,11 +515,11 @@ export default function MachineLiveStatusPage() {
   }
 
   return (
-    <div className="w-full space-y-3">
+    <div className="w-full space-y-2">
       {/* HEADER */}
       <div
         style={{ backgroundColor: colors.bgCard, borderColor: colors.border }}
-        className="border rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3"
+        className="border rounded-2xl px-4 py-2 flex flex-wrap items-center justify-between gap-3"
       >
         <div className="flex items-center gap-3">
           <Cpu style={{ color: colors.accent }} className="h-5 w-5" />
@@ -549,7 +552,10 @@ export default function MachineLiveStatusPage() {
             ))}
           </div>
           <button
-            onClick={fetchLive}
+            onClick={() => {
+              fetchLive();
+              setRefreshKey((n) => n + 1);
+            }}
             disabled={isRefreshing}
             style={{ backgroundColor: colors.bgPrimary, borderColor: colors.border, color: colors.textPrimary, fontSize: fonts.xs }}
             className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border font-bold hover:opacity-85 cursor-pointer disabled:opacity-50"
@@ -653,7 +659,7 @@ export default function MachineLiveStatusPage() {
       {/* SECOND ROW: INDIVIDUAL MACHINES */}
       <section
         style={{ backgroundColor: colors.bgCard, borderColor: colors.border }}
-        className="border rounded-2xl p-4"
+        className="border rounded-2xl p-2"
       >
         {machines.length === 0 ? (
           <div style={{ fontSize: fonts.sm, color: colors.textMuted }} className="p-8 text-center border rounded-xl border-dashed">
@@ -687,7 +693,7 @@ export default function MachineLiveStatusPage() {
                         ENABLE_MACHINE_DETAILS_MODAL ? "hover:bg-slate-500/10 cursor-pointer" : ""
                       }`}
                     >
-                      <td className="py-3 px-4 whitespace-nowrap">
+                      <td className="py-2 px-4 whitespace-nowrap">
                         <p style={{ fontSize: fonts.sm, color: colors.textPrimary }} className="font-extrabold leading-tight">
                           {m.name || `Machine ${m.machine_id}`}
                         </p>
@@ -718,6 +724,12 @@ export default function MachineLiveStatusPage() {
           </div>
         )}
       </section>
+
+      {/* THIRD ROW: EFFICIENCY CHART (LEFT) + SHIFT SUMMARY (RIGHT) */}
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-3">
+        <HomeEfficiencyChart refreshKey={refreshKey} />
+        <HomeShiftSummary refreshKey={refreshKey} />
+      </div>
 
       {/* FULL-PAGE GRAPHICAL MACHINE STATUS VIEW ON CLICK */}
       {selected && (() => {
