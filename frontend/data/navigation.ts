@@ -51,6 +51,13 @@ export const SIDEBAR_NAVIGATION: NavItem[] = [
     badge: "",
   },
   {
+    id: "machine-status",
+    label: "Machine Status Checker",
+    href: "/machine-status",
+    icon: Activity,
+    badge: "",
+  },
+  {
     id: "reports",
     label: "Reports",
     href: "/reports",

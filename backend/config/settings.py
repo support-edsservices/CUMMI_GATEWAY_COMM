@@ -210,6 +210,10 @@ SOURCE_FILE_TEMPLATE: str = "S1N{tag_no}.json"
 LIVE_REQUIRE_ONLINE_STATUS: bool = True
 LIVE_STALE_AFTER_SECONDS: int = 120
 
+# Machine Status Checker page: signals are shown only when "last_update" inside the JSON
+# is less than this many seconds old (300 = 5 minutes).
+STATUS_CHECK_FRESH_SECONDS: int = 300
+
 # Parameter name = <prefix>_<suffix>, e.g. prefix "M01" + "ON_STATUS" -> M01_ON_STATUS
 # The same suffixes are used for the JSON keys and for the history table columns.
 MACHINE_FIELDS: dict[str, str] = {

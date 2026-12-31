@@ -27,7 +27,8 @@ export function formatAge(seconds: number | null | undefined): string {
   if (seconds === null || seconds === undefined) return "no data";
   if (seconds < 60) return `${seconds}s ago`;
   if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
-  return `${Math.floor(seconds / 3600)}h ago`;
+  if (seconds < 172800) return `${Math.floor(seconds / 3600)}h ago`;
+  return `${Math.floor(seconds / 86400)} days ago`;
 }
 
 /** Reuses your shared palette for Running / Idle / Stopped; Offline gets a neutral grey. */
