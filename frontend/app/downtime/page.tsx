@@ -551,7 +551,7 @@ export default function DowntimePage() {
             {/* MACHINES */}
             <section style={cardStyle} className="xl:col-span-3 border rounded-2xl p-4 space-y-3 min-w-0">
               <div className="flex flex-wrap items-start justify-between gap-2">
-                {sectionTitle("Lost Time by Machine", "Most lost time first. Click a machine to see only its stops.")}
+                {sectionTitle("Lost Time by Machine", "")}
                 {legend}
               </div>
               <div style={{ borderColor: colors.border }} className="border rounded-xl overflow-x-auto">
@@ -631,7 +631,7 @@ export default function DowntimePage() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               {sectionTitle(
                 `Stops (${stops.length})`,
-                `Status is saved every ${Math.round(data.sample_seconds / 60)} minutes, so shorter stops cannot be seen.` +
+                `` +
                   (data.stops.length < data.total.stops
                     ? ` Only the longest ${data.stops.length} of ${data.total.stops} stops are listed.`
                     : "")
