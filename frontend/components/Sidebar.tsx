@@ -21,6 +21,10 @@ interface SidebarProps {
   onMobileClose: () => void;
 }
 
+/** True when the open page is this link, or a page below it */
+const isLinkOpen = (pathname: string, href: string) =>
+  pathname === href || (href !== "/" && pathname.startsWith(`${href}/`));
+
 export default function Sidebar({
   isCollapsed,
   isMobileOpen,
@@ -35,7 +39,7 @@ export default function Sidebar({
   // Auto-open parent group if user navigates directly to a child route
   useEffect(() => {
     SIDEBAR_NAVIGATION.forEach((item) => {
-      if (item.children?.some((child) => pathname.startsWith(item.href))) {
+      if (item.children?.some((child) => isLinkOpen(pathname, child.href))) {
         setOpenMenus((prev) => ({ ...prev, [item.id]: true }));
       }
     });
@@ -45,10 +49,11 @@ export default function Sidebar({
     setOpenMenus((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const isItemActive = (item: NavItem) => {
-    if (item.href === "/") return pathname === "/";
-    return pathname === item.href || pathname.startsWith(`${item.href}/`);
-  };
+  // A parent is active when its own page or any of its child pages is open
+  const isItemActive = (item: NavItem) =>
+    [item.href, ...(item.children ?? []).map((child) => child.href)].some((href) =>
+      isLinkOpen(pathname, href)
+    );
 
   return (
     <aside
