@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
   Sun,
@@ -36,10 +37,10 @@ export default function Topbar({ onToggleSidebar, statusWarnings }: TopbarProps)
         backgroundColor: colors.bgShell,
         borderColor: colors.shellBorder,
       }}
-      className="h-16 w-full sticky top-0 z-20 border-b px-4 md:px-8 flex items-center justify-between gap-4 transition-colors duration-200"
+      className="h-16 w-full sticky top-0 z-20 border-b px-3 sm:px-4 xl:px-8 flex items-center justify-between gap-4 transition-colors duration-200"
     >
-      {/* Left: Sidebar Toggle + Live Telemetry Indicator */}
-      <div className="flex items-center gap-3">
+      {/* Left: Sidebar Toggle + CUMI logo */}
+      <div className="flex items-center gap-3.5">
         <button
           onClick={onToggleSidebar}
           style={{
@@ -55,11 +56,19 @@ export default function Topbar({ onToggleSidebar, statusWarnings }: TopbarProps)
           <WarningBadge warnings={statusWarnings} className="lg:hidden absolute -top-2 -right-2.5" />
         </button>
 
-        
+        <Image
+          src="/cumi-logo.png"
+          alt="CUMI"
+          width={256}
+          height={256}
+          loading="eager"
+          className="h-9 sm:h-12 w-auto shrink-0"
+        />
       </div>
 
-      {/* Right: Font Scale + Dark/Light Mode + User Auth */}
-      <div className="flex items-center gap-3">
+      {/* Right: Font Scale + Dark/Light Mode + User Auth + Murugappa logo.
+          Small laptops and tablets show the buttons without text, to leave room for the logos */}
+      <div className="flex items-center gap-2 sm:gap-3">
         {/* Font Scale Switcher (Compact / Default / Large for TV) */}
         <div
           style={{
@@ -100,19 +109,19 @@ export default function Topbar({ onToggleSidebar, statusWarnings }: TopbarProps)
           {mode === "dark" ? (
             <>
               <Sun className="h-4 w-4 text-amber-400" />
-              <span className="hidden sm:inline">Light Mode</span>
+              <span className="hidden sm:inline md:hidden xl:inline">Light Mode</span>
             </>
           ) : (
             <>
               <Moon className="h-4 w-4 text-sky-600" />
-              <span className="hidden sm:inline">Dark Mode</span>
+              <span className="hidden sm:inline md:hidden xl:inline">Dark Mode</span>
             </>
           )}
         </button>
 
         {/* Auth User Info & Login/Logout */}
         {isAuthenticated && user ? (
-          <div className="flex items-center gap-3 pl-1">
+          <div className="flex items-center gap-2 sm:gap-3 sm:pl-1">
             <div className="hidden lg:block text-right">
               <p
                 style={{ fontSize: fonts.sm, color: colors.shellTextPrimary }}
@@ -142,6 +151,8 @@ export default function Topbar({ onToggleSidebar, statusWarnings }: TopbarProps)
 
             <button
               onClick={handleLogout}
+              title="Logout"
+              aria-label="Logout"
               style={{
                 backgroundColor: colors.bgPrimary,
                 borderColor: colors.border,
@@ -151,7 +162,7 @@ export default function Topbar({ onToggleSidebar, statusWarnings }: TopbarProps)
               className="flex items-center gap-1.5 px-3 py-2 rounded-lg border font-medium hover:text-rose-500 transition"
             >
               <LogOut className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Logout</span>
+              <span className="hidden sm:inline md:hidden xl:inline">Logout</span>
             </button>
           </div>
         ) : (
@@ -169,6 +180,18 @@ export default function Topbar({ onToggleSidebar, statusWarnings }: TopbarProps)
             <span>Operator Login</span>
           </button>
         )}
+
+        {/* White plate: the red logo is hard to read on the dark bar */}
+        <span className="h-9 sm:h-12 px-1.5 py-0.5 rounded-lg bg-white flex items-center shrink-0">
+          <Image
+            src="/murugappa-logo.png"
+            alt="Murugappa"
+            width={355}
+            height={256}
+            loading="eager"
+            className="h-full w-auto"
+          />
+        </span>
       </div>
     </header>
   );
