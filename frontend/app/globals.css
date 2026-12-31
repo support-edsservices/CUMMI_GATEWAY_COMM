@@ -51,3 +51,8 @@ body {
 .font-serif {
   font-family: "Calibri", "Carlito", "Segoe UI", Arial, sans-serif !important;
 }
+
+/* Charts take focus when clicked: don't show the browser's focus border around them */
+.recharts-wrapper :focus {
+  outline: none;
+}
