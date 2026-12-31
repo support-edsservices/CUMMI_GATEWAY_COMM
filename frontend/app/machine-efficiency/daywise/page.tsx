@@ -67,7 +67,7 @@ export default function DaywiseEfficiencyPage() {
   const labelStyle = { fontSize: fonts.sm, color: colors.textMuted };
 
   return (
-    <div className="eff-page p-2 space-y-2">
+    <div className="eff-page sm:p-2 space-y-2">
       <style>{CALIBRI_CSS}</style>
 
       {/* Compact Header + Filters + Chart/Table toggle in one bar */}
@@ -75,14 +75,14 @@ export default function DaywiseEfficiencyPage() {
         className="rounded-xl border px-3 py-2 flex flex-wrap items-end gap-3"
         style={cardStyle}
       >
-        <div className="flex items-center gap-1.5 mr-2 self-center">
+        <div className="flex items-center gap-1.5 mr-2 self-center w-full sm:w-auto">
           <CalendarDays size={20} color="#38bdf8" />
           <h1 style={{ fontSize: 18, color: colors.textPrimary }} className="font-extrabold whitespace-nowrap">
             Day-wise Efficiency
           </h1>
         </div>
 
-        <div className="flex flex-col gap-0.5">
+        <div className="flex flex-col gap-0.5 flex-1 min-w-0 sm:flex-none">
           <label style={labelStyle}>Year</label>
           <input
             type="number"
@@ -90,12 +90,12 @@ export default function DaywiseEfficiencyPage() {
             max={2100}
             value={year}
             onChange={(e) => setYear(Number(e.target.value))}
-            className="border rounded-lg px-2.5 py-1.5 w-24"
+            className="border rounded-lg px-2.5 py-1.5 w-full sm:w-24"
             style={inputStyle}
           />
         </div>
 
-        <div className="flex flex-col gap-0.5">
+        <div className="flex flex-col gap-0.5 flex-1 min-w-0 sm:flex-none">
           <label style={labelStyle}>Month</label>
           <select
             value={month}
@@ -109,7 +109,7 @@ export default function DaywiseEfficiencyPage() {
           </select>
         </div>
 
-        <div className="flex flex-col gap-0.5">
+        <div className="flex flex-col gap-0.5 w-full sm:w-auto">
           <label style={labelStyle}>Shift</label>
           <select
             value={shift}
@@ -128,7 +128,7 @@ export default function DaywiseEfficiencyPage() {
         <button
           onClick={() => load(year, month, shift)}
           disabled={isLoading}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold cursor-pointer disabled:opacity-40 text-white"
+          className="inline-flex flex-1 sm:flex-none items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg font-bold cursor-pointer disabled:opacity-40 text-white"
           style={{ backgroundColor: "#0ea5e9", fontSize: fonts.sm }}
         >
           <RefreshCw size={15} className={isLoading ? "animate-spin" : ""} />

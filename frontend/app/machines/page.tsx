@@ -287,6 +287,65 @@ export default function MeterWisePage() {
     );
   };
 
+  // One stat card. Row 1: heading + percentage, row 2: minutes, then duration and progress line.
+  // The heading size follows the card width (never below MIN_FONT_PX) so it stays on one row, and
+  // the badge icon is shown only when the card is wide enough for it.
+  const renderStatCard = (card: {
+    title: string;
+    minutes: number;
+    totalMinutes: number;
+    pct: number;
+    color: string;
+    badgeBg: string;
+    valueColor?: string;
+    icon: React.ReactNode;
+  }) => (
+    <div
+      style={{ backgroundColor: colors.bgCard, borderColor: colors.border }}
+      className="@container border rounded-2xl p-3 flex flex-col justify-between"
+    >
+      <div>
+        <div className="flex items-center justify-between gap-1.5">
+          <p
+            style={{
+              fontSize: `min(${fonts.xs}, max(${MIN_FONT_PX}px, 6.2cqi))`,
+              color: colors.textSecondary,
+            }}
+            className="font-bold uppercase leading-tight min-w-0"
+          >
+            {card.title}
+          </p>
+          <span
+            style={{ backgroundColor: card.badgeBg, color: card.color }}
+            className="px-1.5 py-0.5 rounded-lg font-extrabold text-sm shrink-0 flex items-center gap-1"
+          >
+            <span className="hidden @min-[260px]:block">{card.icon}</span>
+            {card.pct}%
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-baseline gap-x-2 mt-2">
+          <span
+            style={{ fontSize: fonts["2xl"], color: card.valueColor ?? card.color }}
+            className="font-extrabold leading-none font-mono whitespace-nowrap"
+          >
+            {roundMin(card.minutes).toLocaleString()}
+          </span>
+          <span
+            style={{ fontSize: fonts.xs, color: colors.textMuted }}
+            className="font-bold whitespace-nowrap"
+          >
+            / {roundMin(card.totalMinutes).toLocaleString()} mins
+          </span>
+        </div>
+        <p style={{ fontSize: "14px", color: colors.textMuted }} className="font-medium">
+          {formatDuration(Math.round(card.minutes * 60))}
+        </p>
+      </div>
+      {renderStatProgressLine(card.pct, card.color)}
+    </div>
+  );
+
   // Left bottom donut: Total time for today (Running / Idle / Stopped)
   const renderTodayTimePieCard = () => {
     if (!data) return null;
@@ -667,7 +726,7 @@ export default function MeterWisePage() {
           {/* 1. LIVE STATUS CARD */}
           <div
             style={{ background: stateStyle.cardBg, borderColor: stateStyle.border }}
-            className="border rounded-2xl p-4 flex flex-col justify-between"
+            className="border rounded-2xl p-3 flex flex-col justify-between"
           >
             <div className="flex items-center justify-between gap-2">
               <span
@@ -719,160 +778,49 @@ export default function MeterWisePage() {
           </div>
 
           {/* 2. TOTAL UPTIME TODAY */}
-          <div
-            style={{ backgroundColor: colors.bgCard, borderColor: colors.border }}
-            className="border rounded-2xl p-4 flex flex-col justify-between"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <p
-                  style={{ fontSize: fonts.xs, color: colors.textSecondary }}
-                  className="font-bold uppercase"
-                >
-                  Total Uptime Today
-                </p>
-                <div className="flex items-baseline gap-2 mt-1.5">
-                  <span
-                    style={{ fontSize: fonts["2xl"], color: colors.textPrimary }}
-                    className="font-extrabold leading-none font-mono"
-                  >
-                    {roundMin(today.uptime_min).toLocaleString()}
-                  </span>
-                  <span style={{ fontSize: fonts.xs, color: colors.textMuted }} className="font-bold">
-                    / {roundMin(today.scheduled_min).toLocaleString()} mins
-                  </span>
-                </div>
-                <p style={{ fontSize: "14px", color: colors.textMuted }} className="mt-1 font-medium">
-                  {formatDuration(Math.round(today.uptime_min * 60))}
-                </p>
-              </div>
-              <span
-                style={{ backgroundColor: "rgba(59, 130, 246, 0.16)", color: "#3b82f6" }}
-                className="px-2 py-1 rounded-lg font-extrabold text-sm shrink-0 flex items-center gap-1"
-              >
-                <Clock className="h-3.5 w-3.5" />
-                {today.uptime_pct}%
-              </span>
-            </div>
-            {renderStatProgressLine(today.uptime_pct, "#3b82f6")}
-          </div>
+          {renderStatCard({
+            title: "Total Uptime Today",
+            minutes: today.uptime_min,
+            totalMinutes: today.scheduled_min,
+            pct: today.uptime_pct,
+            color: "#3b82f6",
+            badgeBg: "rgba(59, 130, 246, 0.16)",
+            valueColor: colors.textPrimary,
+            icon: <Clock className="h-3.5 w-3.5" />,
+          })}
 
           {/* 3. TOTAL RUNTIME TODAY */}
-          <div
-            style={{ backgroundColor: colors.bgCard, borderColor: colors.border }}
-            className="border rounded-2xl p-4 flex flex-col justify-between"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <p
-                  style={{ fontSize: fonts.xs, color: colors.textSecondary }}
-                  className="font-bold uppercase"
-                >
-                  Total Runtime Today
-                </p>
-                <div className="flex items-baseline gap-2 mt-1.5">
-                  <span
-                    style={{ fontSize: fonts["2xl"], color: "#00e676" }}
-                    className="font-extrabold leading-none font-mono"
-                  >
-                    {roundMin(today.runtime_min).toLocaleString()}
-                  </span>
-                  <span style={{ fontSize: fonts.xs, color: colors.textMuted }} className="font-bold">
-                    / {roundMin(today.scheduled_min).toLocaleString()} mins
-                  </span>
-                </div>
-                <p style={{ fontSize: "14px", color: colors.textMuted }} className="mt-1 font-medium">
-                  {formatDuration(Math.round(today.runtime_min * 60))}
-                </p>
-              </div>
-              <span
-                style={{ backgroundColor: "rgba(0, 230, 118, 0.16)", color: "#00e676" }}
-                className="px-2 py-1 rounded-lg font-extrabold text-sm shrink-0 flex items-center gap-1"
-              >
-                <Activity className="h-3.5 w-3.5" />
-                {today.runtime_pct}%
-              </span>
-            </div>
-            {renderStatProgressLine(today.runtime_pct, "#00e676")}
-          </div>
+          {renderStatCard({
+            title: "Total Runtime Today",
+            minutes: today.runtime_min,
+            totalMinutes: today.scheduled_min,
+            pct: today.runtime_pct,
+            color: "#00e676",
+            badgeBg: "rgba(0, 230, 118, 0.16)",
+            icon: <Activity className="h-3.5 w-3.5" />,
+          })}
 
           {/* 4. TOTAL IDLE TODAY (Day Overall Total - Running) */}
-          <div
-            style={{ backgroundColor: colors.bgCard, borderColor: colors.border }}
-            className="border rounded-2xl p-4 flex flex-col justify-between"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <p
-                  style={{ fontSize: fonts.xs, color: colors.textSecondary }}
-                  className="font-bold uppercase"
-                >
-                  Total Idle Today
-                </p>
-                <div className="flex items-baseline gap-2 mt-1.5">
-                  <span
-                    style={{ fontSize: fonts["2xl"], color: "#ffca28" }}
-                    className="font-extrabold leading-none font-mono"
-                  >
-                    {roundMin(today.total_idle_min).toLocaleString()}
-                  </span>
-                  <span style={{ fontSize: fonts.xs, color: colors.textMuted }} className="font-bold">
-                    / {roundMin(today.scheduled_min).toLocaleString()} mins
-                  </span>
-                </div>
-                <p style={{ fontSize: "14px", color: colors.textMuted }} className="mt-1 font-medium">
-                  {formatDuration(Math.round(today.total_idle_min * 60))}
-                </p>
-              </div>
-              <span
-                style={{ backgroundColor: "rgba(255, 202, 40, 0.16)", color: "#ffca28" }}
-                className="px-2 py-1 rounded-lg font-extrabold text-sm shrink-0 flex items-center gap-1"
-              >
-                <Hourglass className="h-3.5 w-3.5" />
-                {today.total_idle_pct}%
-              </span>
-            </div>
-            {renderStatProgressLine(today.total_idle_pct, "#ffca28")}
-          </div>
+          {renderStatCard({
+            title: "Total Idle Today",
+            minutes: today.total_idle_min,
+            totalMinutes: today.scheduled_min,
+            pct: today.total_idle_pct,
+            color: "#ffca28",
+            badgeBg: "rgba(255, 202, 40, 0.16)",
+            icon: <Hourglass className="h-3.5 w-3.5" />,
+          })}
 
           {/* 5. THIS MONTH TOTAL RUNNING */}
-          <div
-            style={{ backgroundColor: colors.bgCard, borderColor: colors.border }}
-            className="border rounded-2xl p-4 flex flex-col justify-between"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <p
-                  style={{ fontSize: fonts.xs, color: colors.textSecondary }}
-                  className="font-bold uppercase"
-                >
-                  This Month Running
-                </p>
-                <div className="flex items-baseline gap-2 mt-1.5">
-                  <span
-                    style={{ fontSize: fonts["2xl"], color: colors.accent }}
-                    className="font-extrabold leading-none font-mono"
-                  >
-                    {roundMin(month.runtime_min).toLocaleString()}
-                  </span>
-                  <span style={{ fontSize: fonts.xs, color: colors.textMuted }} className="font-bold">
-                    / {roundMin(month.scheduled_min).toLocaleString()} mins
-                  </span>
-                </div>
-                <p style={{ fontSize: "14px", color: colors.textMuted }} className="mt-1 font-medium">
-                  {formatDuration(Math.round(month.runtime_min * 60))}
-                </p>
-              </div>
-              <span
-                style={{ backgroundColor: `${colors.accent}20`, color: colors.accent }}
-                className="px-2 py-1 rounded-lg font-extrabold text-sm shrink-0 flex items-center gap-1"
-              >
-                <Calendar className="h-3.5 w-3.5" />
-                {month.runtime_pct}%
-              </span>
-            </div>
-            {renderStatProgressLine(month.runtime_pct, colors.accent)}
-          </div>
+          {renderStatCard({
+            title: "This Month Running",
+            minutes: month.runtime_min,
+            totalMinutes: month.scheduled_min,
+            pct: month.runtime_pct,
+            color: colors.accent,
+            badgeBg: `${colors.accent}20`,
+            icon: <Calendar className="h-3.5 w-3.5" />,
+          })}
         </div>
       )}
 

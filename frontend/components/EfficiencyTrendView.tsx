@@ -230,7 +230,11 @@ export default function EfficiencyTrendView({
             </button>
           </div>
 
-          <div style={{ width: "100%", height: 360 }}>
+          {/* On phones the colour legend is hidden: the checkboxes above already show the colours */}
+          <div
+            className="max-sm:[&_.recharts-legend-wrapper]:hidden"
+            style={{ width: "100%", height: 360 }}
+          >
             <ResponsiveContainer>
               <LineChart data={chartData} margin={{ top: 6, right: 16, left: 6, bottom: 6 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke={colors.border} />
@@ -239,7 +243,7 @@ export default function EfficiencyTrendView({
                   type="number"
                   domain={[1, maxIndex]}
                   ticks={ticks}
-                  interval={0}
+                  interval="equidistantPreserveStart"
                   padding={{ left: 8, right: 8 }}
                   tickFormatter={(v) => pointLabels[Number(v) - 1] ?? String(v)}
                   tick={{ fill: colors.textMuted, fontSize: 12 }}
@@ -292,7 +296,7 @@ export default function EfficiencyTrendView({
       {/* ---------------- TABLE TAB ---------------- */}
       {view === "table" && (
         <div className="rounded-xl border" style={cardStyle}>
-          <div className="px-3 py-2 flex items-center justify-between">
+          <div className="px-3 py-2 flex flex-wrap items-center justify-between gap-2">
             <div className="font-bold" style={{ fontSize: fonts.sm, color: colors.textPrimary }}>
               {data.view === "daywise" ? "Date-wise" : "Month-wise"} efficiency (%) — {data.period_label} ·{" "}
               {data.shift_name}

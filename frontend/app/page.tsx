@@ -585,7 +585,7 @@ export default function MachineLiveStatusPage() {
       <div className="flex flex-col lg:flex-row items-stretch gap-3">
         <div
           style={{ backgroundColor: colors.bgCard, borderColor: colors.border }}
-          className="flex-1 border rounded-2xl p-4 flex items-center"
+          className="flex-1 border rounded-2xl p-2.5 sm:p-4 flex items-center"
         >
           <div
             className={`w-full grid grid-cols-2 ${
@@ -604,7 +604,7 @@ export default function MachineLiveStatusPage() {
                     borderColor: isHovered ? k.accentColor : k.borderColor,
                     boxShadow: isHovered ? k.badgeShadow : undefined,
                   }}
-                  className="border rounded-2xl px-4 py-3.5 flex items-center gap-3.5 transition-all duration-200 hover:scale-[1.02] cursor-pointer"
+                  className="border rounded-2xl px-2.5 sm:px-4 py-3.5 flex items-center gap-2 sm:gap-3.5 transition-all duration-200 hover:scale-[1.02] cursor-pointer"
                 >
                   <div
                     style={{
@@ -612,7 +612,7 @@ export default function MachineLiveStatusPage() {
                       color: k.badgeText,
                       boxShadow: k.badgeShadow,
                     }}
-                    className="h-11 w-11 rounded-xl flex items-center justify-center shrink-0"
+                    className="h-9 w-9 sm:h-11 sm:w-11 rounded-xl flex items-center justify-center shrink-0"
                   >
                     {k.icon}
                   </div>
@@ -622,11 +622,11 @@ export default function MachineLiveStatusPage() {
                         fontSize: fonts.xs,
                         color: isDark ? "#e2e8f0" : "#334155",
                       }}
-                      className="font-bold leading-tight truncate"
+                      className="font-bold leading-tight sm:truncate"
                     >
                       {k.label}
                     </p>
-                    <div className="flex items-baseline gap-2 mt-1">
+                    <div className="flex items-baseline gap-1.5 sm:gap-2 mt-1">
                       <span
                         style={{ fontSize: fonts["2xl"], color: colors.textPrimary }}
                         className="font-extrabold leading-none"

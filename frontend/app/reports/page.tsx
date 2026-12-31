@@ -383,7 +383,7 @@ export default function MachineHistoryPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div style={boxStyle} className="inline-flex p-1 rounded-xl border">
+            <div style={boxStyle} className="inline-flex flex-wrap p-1 rounded-xl border">
               {([
                 ["table", "Table View", TableIcon],
                 ["heatmap", "Heatmap View", LayoutGrid],

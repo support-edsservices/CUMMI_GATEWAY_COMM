@@ -16,10 +16,16 @@ const MARQUEE_SECONDS = 3;
 
 interface SidebarProps {
   isCollapsed: boolean;
-  onToggleCollapse: () => void;
+  /** Phone / tablet only: the sidebar is a slide-in menu, hidden until this is true */
+  isMobileOpen: boolean;
+  onMobileClose: () => void;
 }
 
-export default function Sidebar({ isCollapsed }: SidebarProps) {
+export default function Sidebar({
+  isCollapsed,
+  isMobileOpen,
+  onMobileClose,
+}: SidebarProps) {
   const pathname = usePathname();
   const { fonts, colors } = useTheme();
   const [openMenus, setOpenMenus] = useState<Record<string, boolean>>({
@@ -46,12 +52,20 @@ export default function Sidebar({ isCollapsed }: SidebarProps) {
 
   return (
     <aside
+      onClick={(e) => {
+        // Close the slide-in menu once a page link is tapped
+        if ((e.target as HTMLElement).closest("a")) onMobileClose();
+      }}
       style={{
         width: isCollapsed ? "78px" : "270px",
         backgroundColor: colors.bgShell,
         borderColor: colors.shellBorder,
       }}
-      className="h-screen sticky top-0 border-r flex flex-col justify-between transition-all duration-300 ease-in-out shrink-0 z-30 select-none overflow-hidden"
+      className={`h-dvh lg:h-screen fixed lg:sticky top-0 left-0 z-50 lg:z-30 ${
+        isMobileOpen
+          ? "translate-x-0"
+          : "-translate-x-full invisible lg:translate-x-0 lg:visible"
+      } border-r flex flex-col justify-between transition-all duration-300 ease-in-out shrink-0 select-none overflow-hidden`}
     >
       {/* Marquee animation (moves left -> right, seamless loop) */}
       <style>{`

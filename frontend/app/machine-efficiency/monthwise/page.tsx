@@ -67,7 +67,7 @@ export default function MonthwiseEfficiencyPage() {
   const labelStyle = { fontSize: fonts.sm, color: colors.textMuted };
 
   return (
-    <div className="eff-page p-4 space-y-4">
+    <div className="eff-page sm:p-4 space-y-3 sm:space-y-4">
       <style>{CALIBRI_CSS}</style>
 
       {/* Header */}
@@ -79,7 +79,7 @@ export default function MonthwiseEfficiencyPage() {
       </div>
 
       {/* Filters */}
-      <div className="rounded-2xl border p-4 flex flex-wrap items-end gap-4" style={cardStyle}>
+      <div className="rounded-2xl border p-3 sm:p-4 flex flex-wrap items-end gap-3 sm:gap-4" style={cardStyle}>
         <div className="flex flex-col gap-1">
           <label style={labelStyle}>Year</label>
           <input
@@ -88,11 +88,11 @@ export default function MonthwiseEfficiencyPage() {
             max={2100}
             value={year}
             onChange={(e) => setYear(Number(e.target.value))}
-            className="border rounded-xl px-3 py-2 w-28"
+            className="border rounded-xl px-3 py-2 w-24 sm:w-28"
             style={inputStyle}
           />
         </div>
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1 flex-1 min-w-0 sm:flex-none">
           <label style={labelStyle}>Shift</label>
           <select
             value={shift}
@@ -110,7 +110,7 @@ export default function MonthwiseEfficiencyPage() {
         <button
           onClick={() => load(year, shift)}
           disabled={isLoading}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl font-bold cursor-pointer disabled:opacity-40 text-white"
+          className="inline-flex w-full sm:w-auto items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl font-bold cursor-pointer disabled:opacity-40 text-white"
           style={{ backgroundColor: "#0ea5e9", fontSize: fonts.sm }}
         >
           <RefreshCw size={16} className={isLoading ? "animate-spin" : ""} />
