@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Download } from "lucide-react";
 import {
   LineChart,
   Line,
@@ -9,16 +8,12 @@ import {
   YAxis,
   CartesianGrid,
   Tooltip,
-  Legend,
   ResponsiveContainer,
 } from "recharts";
 import { useTheme } from "@/context/ThemeContext";
 import {
   LINE_COLORS,
-  PLANT_COLOR_DARK,
-  PLANT_COLOR_LIGHT,
   TrendResponse,
-  downloadCsv,
   fmtMin,
   fmtPct,
   tierBg,
@@ -86,51 +81,35 @@ export default function EfficiencyTrendView({
       return next;
     });
 
-  const handleExport = () => {
-    const headers = [
-      "Machine",
-      ...data.plant.points.map((p) => `${data.x_axis_label} ${p.label} (%)`),
-      `${data.summary_label}`,
-      "Running Time",
-    ];
-    const rows = [
-      ...data.machines.map((m) => [
-        m.name,
-        ...m.points.map((p) => p.efficiency_pct),
-        m.summary.efficiency_pct,
-        fmtMin(m.summary.runtime_min),
-      ]),
-      [
-        "Total Plant",
-        ...data.plant.points.map((p) => p.efficiency_pct),
-        data.plant.summary.efficiency_pct,
-        fmtMin(data.plant.summary.runtime_min),
-      ],
-    ];
-    downloadCsv(
-      `machine-efficiency_${data.view}_${data.shift_name.replace(/\s+/g, "_")}_${data.period_label.replace(
-        /\s+/g,
-        "-"
-      )}.csv`,
-      headers,
-      rows
-    );
-  };
-
   const cardStyle = { backgroundColor: colors.bgCard, borderColor: colors.border };
-  const labelStyle = { fontSize: fonts.sm, color: colors.textMuted };
+  const muted = { fontSize: fonts.xs, color: colors.textMuted };
 
-  const Stat = ({ title, value, sub, color }: { title: string; value: string; sub?: string; color?: string }) => (
-    <div className="rounded-xl border px-3 py-2" style={cardStyle}>
-      <div style={labelStyle} className="font-semibold uppercase tracking-wide text-xs">
-        {title}
-      </div>
-      <div style={{ fontSize: 22, color: color || colors.textPrimary }} className="font-extrabold leading-tight mt-0.5">
-        {value}
-      </div>
-      {sub && <div style={labelStyle} className="text-xs">{sub}</div>}
-    </div>
-  );
+  const stats = [
+    {
+      title: "Total Plant Efficiency",
+      value: fmtPct(data.plant.summary.efficiency_pct),
+      sub: `${data.period_label} · ${data.elapsed_days} day(s) · ${data.shift_name}`,
+      color: tierText(data.plant.summary.efficiency_pct),
+    },
+    {
+      title: "Plant Running Time",
+      value: fmtMin(data.plant.summary.runtime_min),
+      sub: `of ${fmtMin(data.plant.summary.scheduled_min)} scheduled`,
+      color: colors.textPrimary,
+    },
+    {
+      title: "Best Machine",
+      value: best ? fmtPct(best.top.summary.efficiency_pct) : "–",
+      sub: best?.top.name,
+      color: "#10b981",
+    },
+    {
+      title: "Lowest Machine",
+      value: best ? fmtPct(best.low.summary.efficiency_pct) : "–",
+      sub: best?.low.name,
+      color: "#f43f5e",
+    },
+  ];
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const ChartTooltip = ({ active, payload, label }: any) => {
@@ -142,7 +121,7 @@ export default function EfficiencyTrendView({
     return (
       <div
         className="rounded-xl border p-2.5 shadow-xl"
-        style={{ backgroundColor: colors.bgCard, borderColor: colors.border, fontSize: 13 }}
+        style={{ backgroundColor: colors.bgCard, borderColor: colors.border, fontSize: 12 }}
       >
         <div className="font-bold mb-1" style={{ color: colors.textPrimary }}>
           {data.x_axis_label} {pointLabels[(label as number) - 1]} · {title}
@@ -163,78 +142,60 @@ export default function EfficiencyTrendView({
   };
 
   return (
-    <div className="space-y-2">
-      {/* Compact stat cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-        <Stat
-          title="Total Plant Efficiency"
-          value={fmtPct(data.plant.summary.efficiency_pct)}
-          sub={`${data.period_label} · ${data.elapsed_days} day(s) · ${data.shift_name}`}
-          color={tierText(data.plant.summary.efficiency_pct)}
-        />
-        <Stat
-          title="Plant Running Time"
-          value={fmtMin(data.plant.summary.runtime_min)}
-          sub={`of ${fmtMin(data.plant.summary.scheduled_min)} scheduled`}
-        />
-        <Stat
-          title="Best Machine"
-          value={best ? fmtPct(best.top.summary.efficiency_pct) : "–"}
-          sub={best?.top.name}
-          color="#34d399"
-        />
-        <Stat
-          title="Lowest Machine"
-          value={best ? fmtPct(best.low.summary.efficiency_pct) : "–"}
-          sub={best?.low.name}
-          color="#fb7185"
-        />
+    <div className="space-y-3">
+      {/* STAT CARDS */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {stats.map((st) => (
+          <div key={st.title} style={cardStyle} className="border rounded-2xl px-4 py-3 min-w-0">
+            <p style={{ fontSize: fonts.xs, color: colors.textSecondary }} className="font-bold uppercase">
+              {st.title}
+            </p>
+            <p style={{ fontSize: fonts["2xl"], color: st.color }} className="font-extrabold leading-none mt-1.5">
+              {st.value}
+            </p>
+            {st.sub && (
+              <p style={muted} className="font-semibold mt-1.5">
+                {st.sub}
+              </p>
+            )}
+          </div>
+        ))}
       </div>
 
       {/* ---------------- CHART TAB ---------------- */}
       {view === "chart" && (
-        <div className="rounded-xl border p-2.5" style={cardStyle}>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 mb-2">
+        <section className="border rounded-2xl p-4" style={cardStyle}>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 mb-3">
             {series.map((s) => (
               <label
                 key={s.key}
-                className="inline-flex items-center gap-1 cursor-pointer select-none"
-                style={{ fontSize: fonts.sm, color: colors.textPrimary }}
+                className="hidden sm:inline-flex items-center gap-1.5 cursor-pointer select-none"
+                style={{ fontSize: fonts.xs, color: colors.textPrimary }}
               >
                 <input type="checkbox" checked={!hidden.has(s.key)} onChange={() => toggle(s.key)} />
                 <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ backgroundColor: s.color }} />
-                <span className={s.isPlant ? "font-extrabold" : "font-semibold"}>{s.name}</span>
+                <span className={s.isPlant ? "font-extrabold" : "font-bold"}>{s.name}</span>
               </label>
             ))}
             <button
-              className="underline cursor-pointer"
-              style={{ fontSize: fonts.sm, color: "#38bdf8" }}
+              type="button"
+              className="font-bold cursor-pointer hover:underline"
+              style={{ fontSize: fonts.xs, color: colors.accent }}
               onClick={() => setHidden(new Set())}
             >
               Show all
             </button>
             <button
-              className="underline cursor-pointer"
-              style={{ fontSize: fonts.sm, color: "#38bdf8" }}
+              type="button"
+              className="font-bold cursor-pointer hover:underline"
+              style={{ fontSize: fonts.xs, color: colors.accent }}
               onClick={() => setHidden(new Set(series.filter((s) => !s.isPlant).map((s) => s.key)))}
             >
               Plant only
             </button>
-            <button
-              onClick={handleExport}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-bold cursor-pointer border ml-auto"
-              style={{ fontSize: fonts.sm, borderColor: colors.border, color: colors.textPrimary }}
-            >
-              <Download size={14} />
-              Export CSV
-            </button>
           </div>
 
-          {/* On phones the colour legend is hidden: the checkboxes above already show the colours */}
-          <div
-            className="max-sm:[&_.recharts-legend-wrapper]:hidden"
-            style={{ width: "100%", height: 360 }}
-          >
+          <div style={{ width: "100%", height: 360 }}>
             <ResponsiveContainer>
               <LineChart data={chartData} margin={{ top: 6, right: 16, left: 6, bottom: 6 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke={colors.border} />
@@ -246,30 +207,29 @@ export default function EfficiencyTrendView({
                   interval="equidistantPreserveStart"
                   padding={{ left: 8, right: 8 }}
                   tickFormatter={(v) => pointLabels[Number(v) - 1] ?? String(v)}
-                  tick={{ fill: colors.textMuted, fontSize: 12 }}
+                  tick={{ fill: colors.textMuted, fontSize: 11 }}
                   label={{
                     value: data.x_axis_label,
                     position: "insideBottom",
                     offset: -4,
                     fill: colors.textMuted,
-                    fontSize: 12,
+                    fontSize: 11,
                   }}
                 />
                 <YAxis
                   domain={[0, 100]}
                   ticks={[0, 25, 50, 75, 100]}
                   tickFormatter={(v) => `${v}%`}
-                  tick={{ fill: colors.textMuted, fontSize: 12 }}
+                  tick={{ fill: colors.textMuted, fontSize: 11 }}
                   label={{
                     value: "Percentage (%)",
                     angle: -90,
                     position: "insideLeft",
                     fill: colors.textMuted,
-                    fontSize: 12,
+                    fontSize: 11,
                   }}
                 />
                 <Tooltip content={<ChartTooltip />} />
-                <Legend wrapperStyle={{ fontSize: 12, paddingTop: 4 }} />
                 {series
                   .filter((s) => !hidden.has(s.key))
                   .map((s) => (
@@ -290,50 +250,60 @@ export default function EfficiencyTrendView({
               </LineChart>
             </ResponsiveContainer>
           </div>
-        </div>
+
+          {/* Legend: outside the chart, so it wraps to any width without making the chart smaller.
+              Tapping a name hides / shows its line, same as the checkboxes above. */}
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5">
+            {series.map((s) => (
+              <button
+                key={s.key}
+                type="button"
+                aria-pressed={!hidden.has(s.key)}
+                onClick={() => toggle(s.key)}
+                style={{ fontSize: fonts.xs, color: colors.textSecondary }}
+                className={`inline-flex items-center gap-1.5 font-bold whitespace-nowrap cursor-pointer transition-opacity ${
+                  hidden.has(s.key) ? "opacity-40" : ""
+                }`}
+              >
+                <span className="h-3.5 w-3.5 rounded-[3px] shrink-0" style={{ backgroundColor: s.color }} />
+                {s.name}
+              </button>
+            ))}
+          </div>
+        </section>
       )}
 
       {/* ---------------- TABLE TAB ---------------- */}
       {view === "table" && (
-        <div className="rounded-xl border" style={cardStyle}>
-          <div className="px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-            <div className="font-bold" style={{ fontSize: fonts.sm, color: colors.textPrimary }}>
-              {data.view === "daywise" ? "Date-wise" : "Month-wise"} efficiency (%) — {data.period_label} ·{" "}
-              {data.shift_name}
-            </div>
-            <button
-              onClick={handleExport}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-bold cursor-pointer border"
-              style={{ fontSize: fonts.sm, borderColor: colors.border, color: colors.textPrimary }}
-            >
-              <Download size={14} />
-              Export CSV
-            </button>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="border-collapse" style={{ minWidth: "100%" }}>
-              <thead>
-                <tr style={{ color: colors.textMuted, fontSize: fonts.sm }}>
+        <section className="border rounded-2xl p-4 space-y-3" style={cardStyle}>
+          <h2 className="font-extrabold" style={{ fontSize: fonts.base, color: colors.textPrimary }}>
+            {data.view === "daywise" ? "Date-wise" : "Month-wise"} efficiency (%) — {data.period_label} ·{" "}
+            {data.shift_name}
+          </h2>
+          <div style={{ borderColor: colors.border }} className="border rounded-xl overflow-x-auto">
+            <table className="w-full border-collapse">
+              <thead style={{ backgroundColor: colors.bgSecondary }}>
+                <tr style={muted}>
                   <th
-                    className="py-1.5 px-2.5 text-left font-bold uppercase whitespace-nowrap sticky left-0 z-10"
-                    style={{ backgroundColor: colors.bgCard, minWidth: 150 }}
+                    className="py-2 px-3 text-left font-bold uppercase tracking-wider whitespace-nowrap sticky left-0 z-10"
+                    style={{ backgroundColor: colors.bgSecondary, minWidth: 150 }}
                   >
                     Machine
                   </th>
                   {pointLabels.map((l, i) => (
-                    <th key={i} className="py-1.5 px-1.5 font-bold text-center" style={{ minWidth: 48 }}>
+                    <th key={i} className="py-2 px-1.5 font-bold text-center" style={{ minWidth: 48 }}>
                       {l}
                     </th>
                   ))}
-                  <th className="py-1.5 px-2.5 font-bold uppercase whitespace-nowrap">{data.summary_label}</th>
-                  <th className="py-1.5 px-2.5 font-bold uppercase whitespace-nowrap">Running</th>
+                  <th className="py-2 px-3 font-bold uppercase tracking-wider whitespace-nowrap">{data.summary_label}</th>
+                  <th className="py-2 px-3 font-bold uppercase tracking-wider whitespace-nowrap">Running</th>
                 </tr>
               </thead>
               <tbody>
                 {data.machines.map((m, i) => (
                   <tr key={m.machine_id} style={{ borderTop: `1px solid ${colors.border}` }}>
                     <td
-                      className="py-1 px-2.5 font-bold whitespace-nowrap sticky left-0"
+                      className="py-1.5 px-3 font-bold whitespace-nowrap sticky left-0"
                       style={{ backgroundColor: colors.bgCard, color: colors.textPrimary, fontSize: fonts.sm }}
                     >
                       <span
@@ -345,7 +315,7 @@ export default function EfficiencyTrendView({
                     {m.points.map((p) => (
                       <td
                         key={p.index}
-                        className="py-1 px-1 text-center font-semibold"
+                        className="py-1.5 px-1 text-center font-bold"
                         style={{
                           fontSize: fonts.sm,
                           backgroundColor: p.efficiency_pct === null ? "transparent" : tierBg(p.efficiency_pct),
@@ -357,13 +327,13 @@ export default function EfficiencyTrendView({
                       </td>
                     ))}
                     <td
-                      className="py-1 px-2.5 text-center font-extrabold"
+                      className="py-1.5 px-3 text-center font-extrabold"
                       style={{ fontSize: fonts.sm, color: tierText(m.summary.efficiency_pct) }}
                     >
                       {fmtPct(m.summary.efficiency_pct)}
                     </td>
                     <td
-                      className="py-1 px-2.5 whitespace-nowrap"
+                      className="py-1.5 px-3 whitespace-nowrap font-bold"
                       style={{ fontSize: fonts.sm, color: colors.textPrimary }}
                     >
                       {fmtMin(m.summary.runtime_min)}
@@ -374,7 +344,7 @@ export default function EfficiencyTrendView({
                 {/* Total plant row */}
                 <tr style={{ borderTop: `2px solid ${colors.border}` }}>
                   <td
-                    className="py-1.5 px-2.5 font-extrabold whitespace-nowrap sticky left-0"
+                    className="py-1.5 px-3 font-extrabold whitespace-nowrap sticky left-0"
                     style={{ backgroundColor: colors.bgCard, color: colors.textPrimary, fontSize: fonts.sm }}
                   >
                     <span
@@ -397,13 +367,13 @@ export default function EfficiencyTrendView({
                     </td>
                   ))}
                   <td
-                    className="py-1.5 px-2.5 text-center font-extrabold"
+                    className="py-1.5 px-3 text-center font-extrabold"
                     style={{ fontSize: fonts.sm, color: tierText(data.plant.summary.efficiency_pct) }}
                   >
                     {fmtPct(data.plant.summary.efficiency_pct)}
                   </td>
                   <td
-                    className="py-1.5 px-2.5 whitespace-nowrap font-bold"
+                    className="py-1.5 px-3 whitespace-nowrap font-bold"
                     style={{ fontSize: fonts.sm, color: colors.textPrimary }}
                   >
                     {fmtMin(data.plant.summary.runtime_min)}
@@ -412,11 +382,11 @@ export default function EfficiencyTrendView({
               </tbody>
             </table>
           </div>
-          <div className="px-3 py-2" style={labelStyle}>
+          <p style={muted}>
             Efficiency = running time ÷ scheduled {data.shift_name} time ({fmtMin(data.scheduled_min_per_day)} per
             machine per day). Total Plant = all {data.plant.machine_count} machines together.
-          </div>
-        </div>
+          </p>
+        </section>
       )}
     </div>
   );

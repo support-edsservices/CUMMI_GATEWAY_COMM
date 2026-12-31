@@ -177,7 +177,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const value: ThemeContextType = {
     mode,
     fontScale,
-    fontFamily: "'Inter', system-ui, -apple-system, sans-serif",
+    // Same font as globals.css. It must be set here too, because plain <div>, <label> and chart
+    // text take their font from the wrapper below.
+    fontFamily: "Calibri, Carlito, 'Segoe UI', Arial, sans-serif",
     fonts: FONT_SCALE_MAP[fontScale],
     colors: COLOR_THEMES[mode],
     toggleMode,

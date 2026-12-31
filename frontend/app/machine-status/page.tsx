@@ -10,7 +10,7 @@ import { BASE_URL } from "@/ENUM";
 import { useAuthedGet } from "@/hooks/useAuthedGet";
 import { formatAge, getStateStyle, LiveState } from "@/utils/machineFormat";
 
-type Check = "updating" | "no_signals" | "not_updating" | "no_file";
+type Check = "updating" | "not_updating" | "no_file";
 
 interface MachineCheck {
   machine_id: number;
@@ -34,10 +34,9 @@ interface StatusResponse {
 const API_URL = `${BASE_URL}/api/machine-status`;
 const POLL_INTERVAL_MS = 10000;
 
-// Same colours as the other pages: green = live, yellow = attention, grey = disconnected
+// Same colours as the other pages: green = live, grey = disconnected
 const CHECK_VIEW: Record<Check, { label: string; style: LiveState; Icon: typeof Wifi }> = {
   updating: { label: "Updating", style: "Running", Icon: Wifi },
-  no_signals: { label: "No Signals", style: "Idle", Icon: AlertTriangle },
   not_updating: { label: "Not Updating", style: "Offline", Icon: WifiOff },
   no_file: { label: "No File", style: "Offline", Icon: WifiOff },
 };
@@ -100,7 +99,6 @@ export default function MachineStatusPage() {
   };
 
   const machines = data?.machines ?? [];
-  const freshMinutes = Math.round((data?.fresh_seconds ?? 300) / 60);
   const count = (...checks: Check[]) => machines.filter((m) => checks.includes(m.check)).length;
 
   const cardStyle = { backgroundColor: colors.bgCard, borderColor: colors.border };
@@ -109,24 +107,8 @@ export default function MachineStatusPage() {
   const summary = [
     { label: "Total Machines", value: machines.length, color: colors.accent, Icon: Cpu },
     { label: "Updating", value: count("updating"), color: "#00c853", Icon: Wifi },
-    { label: "No Signals", value: count("no_signals"), color: "#f59e0b", Icon: AlertTriangle },
     { label: "Not Updating", value: count("not_updating", "no_file"), color: "#64748b", Icon: WifiOff },
   ];
-
-  /** Shown instead of the signals when there is nothing live to show */
-  const reason = (m: MachineCheck) => {
-    if (m.check === "no_file") {
-      return m.file_name
-        ? `File ${m.file_name} was not found or cannot be read.`
-        : "Tag No is not set in Machine Master.";
-    }
-    if (m.check === "no_signals") {
-      return `The file is updating, but it has no signals for ${m.prefix}.`;
-    }
-    return m.last_update
-      ? `No update in the last ${freshMinutes} minutes, so signals are hidden.`
-      : "The gateway has not read this machine yet.";
-  };
 
   const renderMachine = (m: MachineCheck) => {
     const view = CHECK_VIEW[m.check];
@@ -262,9 +244,9 @@ export default function MachineStatusPage() {
       {data && (
         <>
           {/* COUNTS */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             {summary.map(({ label, value, color, Icon }) => (
-              <div key={label} style={cardStyle} className="border rounded-2xl px-4 py-3 flex items-center gap-3">
+              <div key={label} style={cardStyle} className="border rounded-2xl px-4 py-3 flex items-center gap-3 max-sm:first:col-span-2">
                 <Icon style={{ color }} className="h-5 w-5 shrink-0" />
                 <div className="min-w-0">
                   <p style={{ fontSize: fonts.xs, color: colors.textSecondary }} className="font-bold leading-tight">

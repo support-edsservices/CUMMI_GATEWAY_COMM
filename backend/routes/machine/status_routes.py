@@ -8,8 +8,9 @@ and only leaves "last_update" unchanged.
 
 Each machine gets one 'check' result:
   updating      last_update is less than STATUS_CHECK_FRESH_SECONDS old and its signals are in the file
-  no_signals    the file is updating, but has no <prefix>_..._STATUS parameter for this machine
-  not_updating  last_update is older than the limit, or the gateway never read the device
+  not_updating  last_update is older than the limit, or there is no data for this machine at all
+                (no <prefix>_..._STATUS parameter in the file, or the gateway never read the device);
+                without any data last_update is null, because the file's time is not this machine's
   no_file       the JSON file is missing or cannot be read
 Signals are returned only for 'updating', so old values can never be shown as live.
 """
@@ -91,8 +92,9 @@ def check_machine(
     item["gateway_error"] = str(data.get("error") or "").strip() or None
     item["check"] = "not_updating"
 
+    signals = read_signals(data, machine["prefix"])
     last_update = parse_last_update(data.get("last_update"))
-    if last_update is None:
+    if not signals or last_update is None:
         return item
     age = (now - last_update).total_seconds()
     item["last_update"] = last_update.strftime("%Y-%m-%dT%H:%M:%S")
@@ -100,8 +102,8 @@ def check_machine(
 
     # abs(): a time far in the future means a wrong clock, not fresh data
     if abs(age) < STATUS_CHECK_FRESH_SECONDS:
-        item["signals"] = read_signals(data, machine["prefix"])
-        item["check"] = "updating" if item["signals"] else "no_signals"
+        item["signals"] = signals
+        item["check"] = "updating"
     return item
 
 

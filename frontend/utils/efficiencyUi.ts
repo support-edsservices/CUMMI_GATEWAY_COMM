@@ -80,11 +80,6 @@ export const LINE_COLORS = [
   "#1d4ed8", // muted blue
   "#a21caf", // muted fuchsia
 ];
-export const PLANT_COLOR_LIGHT = "#334155"; // soft dark slate
-export const PLANT_COLOR_DARK = "#cbd5e1";
-
-// Calibri only - put this <style> inside the page wrapper that has className="eff-page"
-export const CALIBRI_CSS = `.eff-page, .eff-page * { font-family: Calibri, Carlito, sans-serif !important; }`;
 
 // Same tiers as the history heat-map: < 25 critical, < 50 moderate, >= 50 optimal
 // Muted tier text colors for the stat cards & table
@@ -116,4 +111,26 @@ export function downloadCsv(filename: string, headers: string[], rows: CsvCell[]
   link.download = filename;
   link.click();
   URL.revokeObjectURL(url);
+}
+
+/** Downloads the shown efficiency report (every machine + Total Plant) as a CSV file. */
+export function exportTrendCsv(data: TrendResponse) {
+  const headers = [
+    "Machine",
+    ...data.plant.points.map((p) => `${data.x_axis_label} ${p.label} (%)`),
+    data.summary_label,
+    "Running Time",
+  ];
+  const rows = [
+    ...data.machines.map((m) => ({ name: m.name, points: m.points, summary: m.summary })),
+    { name: "Total Plant", points: data.plant.points, summary: data.plant.summary },
+  ].map((r) => [
+    r.name,
+    ...r.points.map((p) => p.efficiency_pct),
+    r.summary.efficiency_pct,
+    fmtMin(r.summary.runtime_min),
+  ]);
+  const shift = data.shift_name.replace(/\s+/g, "_");
+  const period = data.period_label.replace(/\s+/g, "-");
+  downloadCsv(`machine-efficiency_${data.view}_${shift}_${period}.csv`, headers, rows);
 }
