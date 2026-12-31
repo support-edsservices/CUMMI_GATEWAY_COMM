@@ -6,6 +6,7 @@ import Sidebar from "./Sidebar";
 import Topbar from "./Topbar";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
+import { useStatusWarnings } from "@/hooks/useStatusWarnings";
 import { Cpu } from "lucide-react";
 
 // From this width (Tailwind "lg") the sidebar is part of the page; below it, it is a slide-in menu.
@@ -22,6 +23,7 @@ export default function DashboardShell({
   const router = useRouter();
   const { isAuthenticated, isLoading } = useAuth();
   const { fonts, colors } = useTheme();
+  const statusWarnings = useStatusWarnings(isAuthenticated);
 
   const isLoginRoute = pathname === "/login";
 
@@ -102,6 +104,7 @@ export default function DashboardShell({
         isCollapsed={isSidebarCollapsed && !isMobileNavOpen}
         isMobileOpen={isMobileNavOpen}
         onMobileClose={() => setIsMobileNavOpen(false)}
+        statusWarnings={statusWarnings}
       />
 
       {/* Dark background behind the slide-in menu; tapping it closes the menu */}
@@ -114,7 +117,7 @@ export default function DashboardShell({
       )}
 
       <div className="flex-1 flex flex-col min-w-0 w-full">
-        <Topbar onToggleSidebar={handleToggleSidebar} />
+        <Topbar onToggleSidebar={handleToggleSidebar} statusWarnings={statusWarnings} />
 
         {/* Full-bleed responsive container (No max-w-7xl cap for TV screens) */}
         <main className="flex-1 w-full p-2 md:p-3 xl:p-4">{children}</main>

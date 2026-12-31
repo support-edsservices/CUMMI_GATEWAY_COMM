@@ -7,6 +7,8 @@ import { usePathname } from "next/navigation";
 import { ChevronDown } from "lucide-react";
 import { SIDEBAR_NAVIGATION, NavItem } from "@/data/navigation";
 import { useTheme } from "@/context/ThemeContext";
+import type { StatusWarnings } from "@/hooks/useStatusWarnings";
+import WarningBadge from "./WarningBadge";
 
 // ---- Company branding (edit these two lines) ----
 const COMPANY_LOGO = "/EDS_Logo.png"; // file inside /public
@@ -19,6 +21,8 @@ interface SidebarProps {
   /** Phone / tablet only: the sidebar is a slide-in menu, hidden until this is true */
   isMobileOpen: boolean;
   onMobileClose: () => void;
+  /** Shown as a red count on the Machine Status Checker link */
+  statusWarnings: StatusWarnings;
 }
 
 /** True when the open page is this link, or a page below it */
@@ -29,6 +33,7 @@ export default function Sidebar({
   isCollapsed,
   isMobileOpen,
   onMobileClose,
+  statusWarnings,
 }: SidebarProps) {
   const pathname = usePathname();
   const { fonts, colors } = useTheme();
@@ -134,6 +139,7 @@ export default function Sidebar({
             const active = isItemActive(item);
             const hasChildren = Boolean(item.children && item.children.length > 0);
             const isSubOpen = Boolean(openMenus[item.id]);
+            const warnings = item.href === "/machine-status" ? statusWarnings : null;
 
             return (
               <div key={item.id}>
@@ -153,19 +159,24 @@ export default function Sidebar({
                     style={{
                       color: active ? colors.shellAccent : colors.shellTextSecondary,
                     }}
-                    className={`flex-1 flex items-center gap-3 ${
-                      isCollapsed ? "justify-center py-3" : "px-3.5 py-2.5"
+                    className={`relative flex-1 flex items-center gap-3 ${
+                      isCollapsed ? "justify-center py-3" : warnings ? "pl-3.5 py-2.5" : "px-3.5 py-2.5"
                     } hover:opacity-90`}
                   >
                     <Icon className="h-5 w-5 shrink-0" />
                     {!isCollapsed && (
                       <span
                         style={{ fontSize: fonts.sm }}
-                        className="font-medium whitespace-nowrap"
+                        // With a count next to it, a long name may use two lines (Large font)
+                        className={`font-medium ${warnings ? "leading-tight" : "whitespace-nowrap"}`}
                       >
                         {item.label}
                       </span>
                     )}
+                    <WarningBadge
+                      warnings={warnings}
+                      className={isCollapsed ? "absolute top-1 right-1" : "ml-auto"}
+                    />
                   </Link>
 
                   {/* Badge & Nested Expand Arrow (Hidden when shrunk) */}

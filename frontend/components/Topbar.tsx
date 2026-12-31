@@ -12,12 +12,15 @@ import {
 } from "lucide-react";
 import { useTheme, FontScale } from "@/context/ThemeContext";
 import { useAuth } from "@/context/AuthContext";
+import type { StatusWarnings } from "@/hooks/useStatusWarnings";
+import WarningBadge from "./WarningBadge";
 
 interface TopbarProps {
   onToggleSidebar: () => void;
+  statusWarnings: StatusWarnings;
 }
 
-export default function Topbar({ onToggleSidebar }: TopbarProps) {
+export default function Topbar({ onToggleSidebar, statusWarnings }: TopbarProps) {
   const router = useRouter();
   const { mode, toggleMode, fontScale, setFontScale, fonts, colors } = useTheme();
   const { user, isAuthenticated, logout } = useAuth();
@@ -44,10 +47,12 @@ export default function Topbar({ onToggleSidebar }: TopbarProps) {
             borderColor: colors.border,
             color: colors.textSecondary,
           }}
-          className="p-2 rounded-lg border hover:opacity-80 transition"
+          className="relative p-2 rounded-lg border hover:opacity-80 transition"
           aria-label="Toggle Sidebar"
         >
           <Menu className="h-4 w-4" />
+          {/* Phone / tablet: the sidebar is hidden, so its warning count is shown here */}
+          <WarningBadge warnings={statusWarnings} className="lg:hidden absolute -top-2 -right-2.5" />
         </button>
 
         

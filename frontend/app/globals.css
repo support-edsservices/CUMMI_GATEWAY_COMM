@@ -56,3 +56,18 @@ body {
 .recharts-wrapper :focus {
   outline: none;
 }
+
+/* Warning count on the Machine Status Checker link: blinks once per second */
+@keyframes warning-blink {
+  50% {
+    opacity: 0.35;
+  }
+}
+.warning-blink {
+  animation: warning-blink 2s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .warning-blink {
+    animation: none;
+  }
+}
