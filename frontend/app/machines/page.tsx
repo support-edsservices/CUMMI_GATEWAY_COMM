@@ -78,6 +78,8 @@ interface MeterDashboardResponse {
     total_idle_pct: number;
     powered_idle_min: number;
     stopped_min: number;
+    disconnected_min: number;
+    remaining_min: number;
   };
   month: {
     month_label: string;
@@ -93,7 +95,7 @@ interface MeterDashboardResponse {
   shifts: ShiftItem[];
 }
 
-type PieSliceKey = "Running" | "Idle" | "Stopped" | null;
+type PieSliceKey = "Running" | "Idle" | "Stopped" | "Disconnected" | "Remaining" | null;
 
 const API_URL = `${BASE_URL}/api/machine-meter`;
 const POLL_INTERVAL_MS = 10000;
@@ -346,25 +348,27 @@ export default function MeterWisePage() {
     </div>
   );
 
-  // Left bottom donut: Total time for today (Running / Idle / Stopped)
+  // Left bottom donut: Total time for today (Running / Idle / Stopped / Disconnected / Remaining)
   const renderTodayTimePieCard = () => {
     if (!data) return null;
     const { today, day_config } = data;
     const totalDayMin = Math.max(today.scheduled_min, 1);
 
-    const runMin = roundMin(today.runtime_min);
-    const idleMin = roundMin(today.powered_idle_min);
-    const stoppedMin = roundMin(today.stopped_min);
-
-    const runPct = Number(((today.runtime_min / totalDayMin) * 100).toFixed(1));
-    const idlePct = Number(((today.powered_idle_min / totalDayMin) * 100).toFixed(1));
-    const stoppedPct = Number(Math.max(0, 100 - runPct - idlePct).toFixed(1));
-
-    const slices = [
-      { key: "Running" as const, label: "Running", mins: runMin, pct: runPct, color: "#00d26a" },
-      { key: "Idle" as const, label: "Idle", mins: idleMin, pct: idlePct, color: "#ffca28" },
-      { key: "Stopped" as const, label: "Stopped", mins: stoppedMin, pct: stoppedPct, color: "#ef4444" },
-    ];
+    // Stopped = connected but OFF, Disconnected = no connection, Remaining = hours still to come today
+    const slices = (
+      [
+        { key: "Running", minutes: today.runtime_min, color: "#00d26a", textColor: "#00d26a" },
+        { key: "Idle", minutes: today.powered_idle_min, color: "#ffca28", textColor: "#ffca28" },
+        { key: "Stopped", minutes: today.stopped_min, color: "#ef4444", textColor: "#ef4444" },
+        { key: "Disconnected", minutes: today.disconnected_min, color: "#64748b", textColor: colors.textSecondary },
+        { key: "Remaining", minutes: today.remaining_min, color: colors.border, textColor: colors.textMuted },
+      ] as const
+    ).map((s) => ({
+      ...s,
+      label: s.key,
+      mins: roundMin(s.minutes),
+      pct: Number(((s.minutes / totalDayMin) * 100).toFixed(1)),
+    }));
 
     const size = 220;
     const strokeWidth = 34;
@@ -451,7 +455,7 @@ export default function MeterWisePage() {
             {/* Center label */}
             <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-4">
               <span
-                style={{ fontSize: fonts.xl, color: focused.color }}
+                style={{ fontSize: fonts.xl, color: focused.textColor }}
                 className="font-extrabold leading-none"
               >
                 {focused.pct}%
@@ -472,8 +476,8 @@ export default function MeterWisePage() {
           </div>
 
           {/* Legend */}
-          <div className="w-full grid grid-cols-3 gap-2.5">
-            {slices.map((s) => {
+          <div className="w-full grid grid-cols-6 gap-2.5">
+            {slices.map((s, i) => {
               const active = hoveredSlice === s.key;
               return (
                 <div
@@ -484,7 +488,9 @@ export default function MeterWisePage() {
                     backgroundColor: colors.bgPrimary,
                     borderColor: active ? s.color : colors.border,
                   }}
-                  className="border rounded-xl p-2.5 transition-all cursor-pointer"
+                  className={`${
+                    i < 3 ? "col-span-2" : "col-span-3"
+                  } border rounded-xl p-2.5 transition-all cursor-pointer`}
                 >
                   <div className="flex items-center justify-between gap-1">
                     <span className="inline-flex items-center gap-1.5">
@@ -499,7 +505,7 @@ export default function MeterWisePage() {
                         {s.label}
                       </span>
                     </span>
-                    <span style={{ fontSize: fonts.xs, color: s.color }} className="font-extrabold">
+                    <span style={{ fontSize: fonts.xs, color: s.textColor }} className="font-extrabold">
                       {s.pct}%
                     </span>
                   </div>
@@ -764,14 +770,14 @@ export default function MeterWisePage() {
             >
               <span>
                 Power:{" "}
-                <strong style={{ color: machine.is_on ? "#00e676" : colors.textSecondary }}>
-                  {machine.is_on === null ? "—" : machine.is_on ? "ON" : "OFF"}
+                <strong style={{ color: machine.online && machine.is_on ? "#00e676" : colors.textSecondary }}>
+                  {!machine.online || machine.is_on === null ? "—" : machine.is_on ? "ON" : "OFF"}
                 </strong>
               </span>
               <span>
                 Cycle:{" "}
-                <strong style={{ color: machine.is_running ? "#00e676" : colors.textSecondary }}>
-                  {machine.is_running === null ? "—" : machine.is_running ? "RUN" : "IDLE"}
+                <strong style={{ color: machine.online && machine.is_running ? "#00e676" : colors.textSecondary }}>
+                  {!machine.online || machine.is_running === null ? "—" : machine.is_running ? "RUN" : "IDLE"}
                 </strong>
               </span>
             </div>

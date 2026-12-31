@@ -6,16 +6,19 @@ Combines:
   - Today's Day Overall & Shift-wise totals from MachineOptimizer.dbo.MachineDataDayWise
   - Scheduled shift durations from CUMI_MACHINE_MASTER.dbo.ShiftDetails (Day Overall = shift_type 1)
   - Current month-to-date total running minutes & % against (Day Overall scheduled * elapsed days)
+  - Today's Stopped / Disconnected time from [MachineStatus] in MACHINE_HISTORY.dbo.S1N{Machine_ID}
 """
 
 import logging
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
 
+from config.db_config import db_cursor
 from config.settings import (
     DAY_OVERALL_SHIFT_TYPE,
+    HISTORY_DB,
     LIVE_REQUIRE_ONLINE_STATUS,
     LIVE_STALE_AFTER_SECONDS,
     MACHINE_FIELDS,
@@ -35,6 +38,7 @@ from routes.machine.machine_common import (
     seconds_to_minutes,
     to_number,
 )
+from routes.timeline.timeline_routes import _build_machine_timeline, _get_shift_windows_for_date
 
 log = logging.getLogger("machine")
 
@@ -49,6 +53,41 @@ def _pct(part: float, total: float) -> float:
     if total <= 0:
         return 0.0
     return round(min(100.0, max(0.0, (part / total) * 100.0)), 1)
+
+
+def _split_off_time(
+    machine: dict[str, Any], today: date, day_scheduled_min: float, counted_s: float
+) -> tuple[float, float, float]:
+    """
+    Splits the part of today's Day Overall that is not uptime into seconds of
+    (stopped, disconnected, remaining). Together with counted_s they add up to the whole day.
+      stopped      -> machine was connected but OFF       ([MachineStatus] = Stopped)
+      disconnected -> no connection or no logged sample   (same rule as the Machine Timeline page)
+      remaining    -> hours that have not happened yet (plus the last minutes not logged yet)
+    """
+    start = datetime.combine(today, time.min)
+    end = start + timedelta(minutes=day_scheduled_min)
+    try:
+        for w in _get_shift_windows_for_date(today):
+            if w["shift_type"] == DAY_OVERALL_SHIFT_TYPE:
+                start, end = w["start"], w["end"]
+    except Exception as exc:
+        log.warning("Could not read ShiftDetails: %s", exc)
+
+    total_s = (end - start).total_seconds()
+    elapsed_s = max((min(now_local(), end) - start).total_seconds(), 0.0)
+    off_s = max(elapsed_s - counted_s, 0.0)
+    try:
+        with db_cursor(database=HISTORY_DB) as cursor:
+            status_s = _build_machine_timeline(cursor, machine, start, end)["summary_s"]
+    except Exception as exc:
+        log.warning("Could not read status history for machine %s: %s", machine["machine_id"], exc)
+        status_s = {"Stopped": 0.0, "Disconnected": off_s}  # no status available for this time
+
+    stopped_s = min(status_s["Stopped"], off_s)
+    disconnected_s = min(status_s["Disconnected"], off_s - stopped_s)
+    remaining_s = max(total_s - counted_s - stopped_s - disconnected_s, 0.0)
+    return stopped_s, disconnected_s, remaining_s
 
 
 def _build_meter_payload(machine: dict[str, Any], today: date) -> dict[str, Any]:
@@ -136,9 +175,12 @@ def _build_meter_payload(machine: dict[str, Any], today: date) -> dict[str, Any]
     today_runtime_min = seconds_to_minutes(run_s)
     # Total Idle Today = Day Overall Scheduled Total - Running Today
     today_total_idle_min = round(max(day_scheduled_min - today_runtime_min, 0.0), 1)
-    # Powered-on idle (uptime - runtime) & Stopped/Off (day_scheduled - uptime) for pie breakdown
+    # Pie breakdown: powered-on idle (uptime - runtime), then the rest of the day by machine status
     today_powered_idle_min = round(max(today_uptime_min - today_runtime_min, 0.0), 1)
-    today_stopped_min = round(max(day_scheduled_min - today_uptime_min, 0.0), 1)
+    today_stopped_min, today_disconnected_min, today_remaining_min = (
+        seconds_to_minutes(s)
+        for s in _split_off_time(machine, today, day_scheduled_min, max(up_s, run_s))
+    )
 
     today_uptime_pct = _pct(today_uptime_min, day_scheduled_min)
     today_runtime_pct = _pct(today_runtime_min, day_scheduled_min)
@@ -229,7 +271,9 @@ def _build_meter_payload(machine: dict[str, Any], today: date) -> dict[str, Any]
             "total_idle_min": today_total_idle_min,      # Day Overall Total - Running
             "total_idle_pct": today_total_idle_pct,
             "powered_idle_min": today_powered_idle_min,  # Uptime - Running
-            "stopped_min": today_stopped_min,            # Day Overall Total - Uptime
+            "stopped_min": today_stopped_min,            # connected but OFF
+            "disconnected_min": today_disconnected_min,  # no connection / nothing logged
+            "remaining_min": today_remaining_min,        # hours of today still to come
         },
         "month": {
             "month_label": today.strftime("%B %Y"),
