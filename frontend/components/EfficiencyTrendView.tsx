@@ -20,8 +20,7 @@ import {
   tierText,
 } from "@/utils/efficiencyUi";
 
-const PLANT_KEY = "plant";
-
+const PLANT_KEY = "plant"; 
 export default function EfficiencyTrendView({
   data,
   view = "chart",
@@ -240,7 +239,7 @@ export default function EfficiencyTrendView({
                       type="monotone"
                       stroke={s.color}
                       strokeWidth={s.isPlant ? 2.2 : 1.6}
-                      dot={{ r: s.isPlant ? 4 : 3 }}
+                      dot={{ r: s.isPlant ? 3 : 2 }}
                       activeDot={{ r: 6 }}
                       connectNulls={false}
                       isAnimationActive={false}
