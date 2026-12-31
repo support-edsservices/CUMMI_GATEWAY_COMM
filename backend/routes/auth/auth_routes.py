@@ -8,6 +8,7 @@ from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
 
 from config.auth_db import (
+    SingleAccountRoleError,
     SingleSessionConflictError,
     count_users,
     create_session,
@@ -127,6 +128,7 @@ def register_user(
     """
     Creates a new user in CUMI_MACHINE_MASTER.dbo.userDetails with a bcrypt-hashed password.
     When ALLOW_OPEN_REGISTRATION=false, requires an admin or superadmin caller (except first bootstrap user).
+    Only one 'admin' and one 'superadmin' account can exist; a second one is rejected with 409.
     """
     if not ALLOW_OPEN_REGISTRATION and count_users() > 0:
         caller = get_current_user(credentials)
@@ -156,12 +158,15 @@ def register_user(
         )
 
     pwd_hash = hash_password(payload.password)
-    created = create_user(
-        name=payload.name,
-        email=normalized_email,
-        pwd_hash=pwd_hash,
-        role=normalized_role,
-    )
+    try:
+        created = create_user(
+            name=payload.name,
+            email=normalized_email,
+            pwd_hash=pwd_hash,
+            role=normalized_role,
+        )
+    except SingleAccountRoleError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
 
     return {
         "message": "User registered successfully",

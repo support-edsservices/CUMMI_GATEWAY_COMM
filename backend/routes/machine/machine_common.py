@@ -354,14 +354,12 @@ def load_shift_windows(
 def day_and_shifts(
     shift_data: dict[int, tuple[float, float]],
     scheduled: dict[int, float] | None = None,
-    live_on_s: float | None = None,
-    live_run_s: float | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """
-    Builds (day, shifts) for one machine.
-    day    -> the 'Day Overall' row from the optimizer table (source 'optimizer').
-              If that row does not exist yet, falls back to the live JSON counters (source 'live'),
-              or zeros (source 'none'). Shifts are NOT summed for the fallback, because
+    Builds (day, shifts) for one machine, only from the optimizer table.
+    day    -> the 'Day Overall' row of that date (source 'optimizer'), or zeros when the row does
+              not exist (source 'none'). The JSON counters are never used here: they do not reset
+              at midnight, so they are not today's time. Shifts are not summed either, because
               General Shift overlaps Shift 1/2/3.
     shifts -> every shift row of the day, ordered by shiftType.
     Efficiency of each = run / its scheduled shift time (see shift_summary).
@@ -371,8 +369,6 @@ def day_and_shifts(
 
     if DAY_OVERALL_SHIFT_TYPE in shift_data:
         source, up, run = "optimizer", *shift_data[DAY_OVERALL_SHIFT_TYPE]
-    elif live_on_s or live_run_s:
-        source, up, run = "live", live_on_s or 0.0, live_run_s or 0.0
     else:
         source, up, run = "none", 0.0, 0.0
 

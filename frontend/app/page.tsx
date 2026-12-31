@@ -40,7 +40,7 @@ interface ShiftSummary {
 }
 
 interface DaySummary extends ShiftSummary {
-  source: "optimizer" | "live" | "none";
+  source: "optimizer" | "none";
 }
 
 interface LiveMachine {
@@ -576,7 +576,7 @@ export default function MachineLiveStatusPage() {
         <div className="p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-400 flex items-center gap-2">
           <AlertTriangle className="h-4 w-4 shrink-0" />
           <span style={{ fontSize: fonts.xs }} className="font-semibold">
-            Day / shift totals unavailable ({daywiseError}). Showing live counters instead.
+            Day / shift totals unavailable ({daywiseError}). Run time is shown as 0.
           </span>
         </div>
       )}
@@ -985,9 +985,7 @@ export default function MachineLiveStatusPage() {
                         style={{ fontSize: fonts.xs }}
                         className="mx-4 mt-3 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400 font-semibold"
                       >
-                        {day.source === "live"
-                          ? "No Day Overall row in the optimizer table yet - showing the live machine counters for the day."
-                          : "No daywise data for this machine yet."}
+                        No daywise data for this machine yet.
                       </p>
                     )}
 

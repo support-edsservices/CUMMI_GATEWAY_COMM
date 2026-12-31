@@ -66,7 +66,7 @@ interface MeterDashboardResponse {
     shift_name: string;
     configured: boolean;
     scheduled_min: number;
-    source: "optimizer" | "live" | "none";
+    source: "optimizer" | "none";
   };
   today: {
     scheduled_min: number;

@@ -7,6 +7,7 @@ from config.db_config import db_cursor
 from config.settings import (
     ALLOWED_ROLES,
     DB_MASTER,
+    SINGLE_ACCOUNT_ROLES,
     SINGLE_LOGIN_ROLES,
     SINGLE_SESSION_POLICY,
     USER_DETAILS_TABLE,
@@ -18,6 +19,10 @@ IST_TZ = timezone(timedelta(hours=5, minutes=30))
 
 class SingleSessionConflictError(Exception):
     """Raised when SINGLE_SESSION_POLICY='reject_if_active' blocks a second admin/superadmin login."""
+
+
+class SingleAccountRoleError(Exception):
+    """Raised when a role limited to one account (admin / superadmin) already has one."""
 
 
 def normalize_role(role: str) -> str:
@@ -89,11 +94,29 @@ def get_user_by_id(user_id: int) -> dict[str, Any] | None:
 
 
 def create_user(name: str, email: str, pwd_hash: str, role: str) -> dict[str, Any]:
+    """Inserts a user. Raises SingleAccountRoleError for a second 'admin' or 'superadmin' account."""
     normalized_role = normalize_role(role)
     normalized_email = email.strip().lower()
     cleaned_name = name.strip()
 
     with db_cursor(database=DB_MASTER) as cursor:
+        if normalized_role in SINGLE_ACCOUNT_ROLES:
+            # The table lock is held until commit, so two sign-ups at the same moment cannot both pass.
+            # Role text is cleaned the same way as normalize_role ('Super Admin' = 'superadmin').
+            cursor.execute(
+                f"""
+                SELECT TOP 1 id
+                FROM dbo.[{USER_DETAILS_TABLE}] WITH (TABLOCKX, HOLDLOCK)
+                WHERE LOWER(REPLACE(REPLACE(REPLACE(role, ' ', ''), '_', ''), '-', '')) = ?;
+                """,
+                (normalized_role,),
+            )
+            if cursor.fetchone():
+                label = "Super Admin" if normalized_role == "superadmin" else "Admin"
+                raise SingleAccountRoleError(
+                    f"{label} account already exists. Only one {label} account is allowed."
+                )
+
         cursor.execute(
             f"""
             INSERT INTO dbo.[{USER_DETAILS_TABLE}] (name, email, pwd, role)

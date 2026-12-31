@@ -33,7 +33,6 @@ from routes.machine.machine_common import (
     now_local,
     read_source,
     seconds_to_minutes,
-    time_to_seconds,
     to_number,
 )
 
@@ -79,15 +78,13 @@ def _build_meter_payload(machine: dict[str, Any], today: date) -> dict[str, Any]
 
     machine_shifts_raw = today_all.get(machine_id, {})
 
-    # 3. Live JSON state & fallback counters
+    # 3. Live JSON state (status and counts only - its time counters do not reset at midnight)
     live_state = "Offline"
     online = False
     is_on: bool | None = None
     is_running: bool | None = None
     extracted_at: str | None = None
     data_age_seconds: int | None = None
-    live_on_s = 0.0
-    live_run_s = 0.0
     on_count: float | None = None
     run_count: float | None = None
 
@@ -115,8 +112,6 @@ def _build_meter_payload(machine: dict[str, Any], today: date) -> dict[str, Any]
 
             on_status = get_val("on_status")
             run_status = get_val("run_status")
-            live_on_s = time_to_seconds(get_val("on_time"))
-            live_run_s = time_to_seconds(get_val("run_time"))
             on_count = get_val("on_count")
             run_count = get_val("run_count")
 
@@ -129,13 +124,10 @@ def _build_meter_payload(machine: dict[str, Any], today: date) -> dict[str, Any]
             is_running = is_active(run_status)
             live_state = derive_state(on_status, run_status) if online else "Offline"
 
-    # 4. Today's Day Overall metrics
+    # 4. Today's Day Overall metrics (optimizer table only; zeros when today has no row)
     if DAY_OVERALL_SHIFT_TYPE in machine_shifts_raw:
         day_source = "optimizer"
         up_s, run_s = machine_shifts_raw[DAY_OVERALL_SHIFT_TYPE]
-    elif live_on_s > 0 or live_run_s > 0:
-        day_source = "live"
-        up_s, run_s = live_on_s, live_run_s
     else:
         day_source = "none"
         up_s, run_s = 0.0, 0.0
@@ -169,11 +161,6 @@ def _build_meter_payload(machine: dict[str, Any], today: date) -> dict[str, Any]
     except Exception as exc:
         log.warning("Could not read monthly daywise range for machine %s: %s", machine_id, exc)
 
-    # Include live fallback if today isn't written to optimizer yet
-    if today not in (month_data.get(machine_id, {}) if "month_data" in locals() else {}) and day_source == "live":
-        month_runtime_min = round(month_runtime_min + today_runtime_min, 1)
-        month_uptime_min = round(month_uptime_min + today_uptime_min, 1)
-
     month_runtime_pct = _pct(month_runtime_min, month_scheduled_min)
 
     # 6. Shift-wise horizontal summary (Day Overall + configured shifts)
@@ -184,9 +171,6 @@ def _build_meter_payload(machine: dict[str, Any], today: date) -> dict[str, Any]
     shifts_list: list[dict[str, Any]] = []
     for st in all_shift_ids:
         s_up_s, s_run_s = machine_shifts_raw.get(st, (0.0, 0.0))
-        if st == DAY_OVERALL_SHIFT_TYPE and st not in machine_shifts_raw and day_source == "live":
-            s_up_s, s_run_s = live_on_s, live_run_s
-
         s_sched = scheduled_windows.get(st)
         s_up_min = seconds_to_minutes(s_up_s)
         s_run_min = seconds_to_minutes(s_run_s)

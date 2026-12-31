@@ -100,6 +100,9 @@ ALLOWED_ROLES: tuple[str, ...] = (
 # Roles restricted to a single active login session at a time
 SINGLE_LOGIN_ROLES: frozenset[str] = frozenset({"admin", "superadmin"})
 
+# Roles that may have only ONE account each in the user table (checked when registering)
+SINGLE_ACCOUNT_ROLES: frozenset[str] = frozenset({"admin", "superadmin"})
+
 # "invalidate_previous" -> new login revokes prior session (only 1 active login)
 # "reject_if_active"    -> new login is blocked with 409 while an active session exists
 SINGLE_SESSION_POLICY: str = os.getenv(

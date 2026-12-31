@@ -69,7 +69,7 @@ def build_live_machine(
     scheduled: dict[int, float] | None = None,
 ) -> dict[str, Any]:
     shift_data = (daywise or {}).get(machine["machine_id"], {})
-    day, shifts = day_and_shifts(shift_data, scheduled)   # live fallback is applied below
+    day, shifts = day_and_shifts(shift_data, scheduled)
 
     item: dict[str, Any] = {
         "machine_id": machine["machine_id"],
@@ -86,7 +86,7 @@ def build_live_machine(
         "is_running": None,
         "on_status": None,
         "run_status": None,
-        # live counters straight from the JSON (kept for reference)
+        # raw JSON counters, for reference only: they do not reset at midnight, so they are NOT today's time
         "on_time_s": 0.0,
         "run_time_s": 0.0,
         "idle_time_s": 0.0,
@@ -136,10 +136,6 @@ def build_live_machine(
     online = item["data_age_seconds"] <= LIVE_STALE_AFTER_SECONDS
     if LIVE_REQUIRE_ONLINE_STATUS and source_status.lower() != "online":
         online = False
-
-    # No 'Day Overall' row in the optimizer table yet -> fall back to the live counters
-    if day["source"] != "optimizer":
-        item["day"], _ = day_and_shifts(shift_data, scheduled, on_time_s, run_time_s)
 
     item.update(
         online=online,
