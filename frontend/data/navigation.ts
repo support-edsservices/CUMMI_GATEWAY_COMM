@@ -15,6 +15,7 @@ import {
   History,
   Settings,
   Database,
+  TimerOff,
   LucideIcon,
 } from "lucide-react";
 
@@ -64,6 +65,13 @@ export const SIDEBAR_NAVIGATION: NavItem[] = [
     icon: GanttChart,
     badge: "",
   },
+  // {
+  //   id: "downtime",
+  //   label: "Downtime Analysis",
+  //   href: "/downtime",
+  //   icon: TimerOff,
+  //   badge: "",
+  // },
   {
     id: "Machine Efficiency",
     label: "Machine Efficiency",
