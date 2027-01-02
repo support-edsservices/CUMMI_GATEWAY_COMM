@@ -23,6 +23,15 @@ export const toHours = (seconds: number): number =>
 export const formatCount = (v: number | null | undefined): string =>
   v === null || v === undefined ? "—" : String(Math.round(v));
 
+/** "2026-12-04", "2026-12-10" -> "04 Dec – 10 Dec 2026"; the same date twice -> "04 Dec 2026" */
+export function formatDateRange(from: string, to: string): string {
+  if (!from || !to) return "";
+  const format = (value: string, options: Intl.DateTimeFormatOptions) =>
+    new Date(`${value}T00:00:00`).toLocaleDateString("en-GB", { day: "2-digit", month: "short", ...options });
+  const end = format(to, { year: "numeric" });
+  return from === to ? end : `${format(from, from.slice(0, 4) === to.slice(0, 4) ? {} : { year: "numeric" })} – ${end}`;
+}
+
 export function formatAge(seconds: number | null | undefined): string {
   if (seconds === null || seconds === undefined) return "no data";
   if (seconds < 60) return `${seconds}s ago`;

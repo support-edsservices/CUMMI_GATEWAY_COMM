@@ -11,7 +11,8 @@ import {
 import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/context/AuthContext";
 import { BASE_URL } from "@/ENUM";
-import { formatDuration } from "@/utils/machineFormat";
+import FilterMenuButton, { filterMenuClass } from "@/components/FilterMenuButton";
+import { formatDateRange, formatDuration } from "@/utils/machineFormat";
 
 // Values come from MachineOptimizer.dbo.MachineDataDayWise (already in minutes).
 // Shift start to end total hours = 100%. Idle % = 100% - Running %.
@@ -98,6 +99,7 @@ export default function MachineHistoryPage() {
   const [viewMode, setViewMode] = useState<"heatmap" | "table" | "chart">("heatmap");
   const [tierFilter, setTierFilter] = useState<"all" | "critical" | "moderate" | "optimal">("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [isMenuOpen, setIsMenuOpen] = useState(false); // phones and tablets: are the selections shown?
   const [hoveredTile, setHoveredTile] = useState<string | null>(null);
 
   const [overview, setOverview] = useState<OverviewRow[]>([]);
@@ -373,7 +375,7 @@ export default function MachineHistoryPage() {
   return (
     <div className="w-full space-y-3">
       {/* HEADER & CONTROLS */}
-      <div style={cardStyle} className="border rounded-2xl p-4 space-y-3">
+      <div style={cardStyle} className="border rounded-2xl p-4 flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <History style={{ color: colors.accent }} className="h-5 w-5" />
@@ -382,7 +384,13 @@ export default function MachineHistoryPage() {
             </h1>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <FilterMenuButton
+            isOpen={isMenuOpen}
+            onToggle={() => setIsMenuOpen((open) => !open)}
+            summary={applied ? `${selectedShiftName} · ${formatDateRange(dateFrom, dateTo)}` : ""}
+          />
+
+          <div className={`flex flex-wrap items-center gap-2 ${filterMenuClass(isMenuOpen)}`}>
             <div style={boxStyle} className="inline-flex flex-wrap p-1 rounded-xl border">
               {([
                 ["table", "Table View", TableIcon],
@@ -411,7 +419,7 @@ export default function MachineHistoryPage() {
           </div>
         </div>
 
-        <div style={{ borderColor: colors.border }} className="pt-3 border-t flex flex-wrap items-center justify-between gap-3">
+        <div style={{ borderColor: colors.border }} className={`pt-3 border-t flex flex-wrap items-center justify-between gap-3 ${filterMenuClass(isMenuOpen)}`}>
           <div style={boxStyle} className="inline-flex flex-wrap p-1 rounded-xl border gap-1">
             {activeShiftList.map((s) =>
               tabButton(s.shift_type, String(s.shift_type) === draftShift,
@@ -454,7 +462,7 @@ export default function MachineHistoryPage() {
               </>
             )}
 
-            <button onClick={handleSubmit} disabled={isLoading}
+            <button onClick={() => { setIsMenuOpen(false); handleSubmit(); }} disabled={isLoading}
               style={{ fontSize: fonts.xs, backgroundColor: colors.accent }} className={btn}>
               Submit
             </button>

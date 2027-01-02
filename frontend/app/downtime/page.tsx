@@ -18,9 +18,10 @@ import { AlertTriangle, Download, RefreshCw, TimerOff } from "lucide-react";
 import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/context/AuthContext";
 import { BASE_URL } from "@/ENUM";
+import FilterMenuButton, { filterMenuClass } from "@/components/FilterMenuButton";
 import { useAuthedGet } from "@/hooks/useAuthedGet";
 import { DEFAULT_SHIFTS, ShiftOption, downloadCsv } from "@/utils/efficiencyUi";
-import { formatDuration } from "@/utils/machineFormat";
+import { formatDateRange, formatDuration } from "@/utils/machineFormat";
 import { STATUS_COLORS, getStatusStyle } from "@/utils/statusStyles";
 
 type LostState = "Idle" | "Stopped";
@@ -102,6 +103,7 @@ export default function DowntimePage() {
   const [from, setFrom] = useState(() => isoDate(new Date(), 1 - DEFAULT_DAYS));
   const [to, setTo] = useState(() => isoDate(new Date()));
   const [shift, setShift] = useState(1);
+  const [isMenuOpen, setIsMenuOpen] = useState(false); // phones and tablets: are the selections shown?
 
   const [data, setData] = useState<DowntimeResponse | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -409,7 +411,7 @@ export default function DowntimePage() {
   return (
     <div className="w-full space-y-3">
       {/* HEADER & CONTROLS */}
-      <div style={cardStyle} className="border rounded-2xl p-4 space-y-3">
+      <div style={cardStyle} className="border rounded-2xl p-4 flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <TimerOff style={{ color: colors.accent }} className="h-5 w-5 shrink-0" />
@@ -417,12 +419,18 @@ export default function DowntimePage() {
               Downtime Analysis
             </h1>
           </div>
+          <FilterMenuButton
+            isOpen={isMenuOpen}
+            onToggle={() => setIsMenuOpen((open) => !open)}
+            summary={data ? `${data.shift_name} · ${formatDateRange(data.from, data.to)}` : ""}
+          />
+
           <button
             type="button"
             onClick={exportCsv}
             disabled={stops.length === 0}
             style={{ fontSize: fonts.xs }}
-            className={`${btn} bg-emerald-600`}
+            className={`${btn} bg-emerald-600 ${filterMenuClass(isMenuOpen)}`}
           >
             <Download className="h-3.5 w-3.5" /> Export CSV
           </button>
@@ -430,7 +438,7 @@ export default function DowntimePage() {
 
         <div
           style={{ borderColor: colors.border }}
-          className="pt-3 border-t flex flex-wrap items-center justify-between gap-3"
+          className={`pt-3 border-t flex flex-wrap items-center justify-between gap-3 ${filterMenuClass(isMenuOpen)}`}
         >
           <div style={boxStyle} className="inline-flex flex-wrap p-1 rounded-xl border gap-1">
             {shiftList.map((s) => (
@@ -476,7 +484,10 @@ export default function DowntimePage() {
             )}
             <button
               type="button"
-              onClick={() => load(from, to)}
+              onClick={() => {
+                setIsMenuOpen(false);
+                load(from, to);
+              }}
               disabled={isLoading || !from || !to}
               style={{ fontSize: fonts.xs, backgroundColor: colors.accent }}
               className={btn}

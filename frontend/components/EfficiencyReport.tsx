@@ -20,6 +20,7 @@ import { useAuth } from "@/context/AuthContext";
 import { BASE_URL } from "@/ENUM";
 import { useAuthedGet } from "@/hooks/useAuthedGet";
 import EfficiencyTrendView from "@/components/EfficiencyTrendView";
+import FilterMenuButton, { filterMenuClass } from "@/components/FilterMenuButton";
 import { DEFAULT_SHIFTS, MONTHS, TrendResponse, exportTrendCsv } from "@/utils/efficiencyUi";
 
 const API = `${BASE_URL}/api/machine-efficiency`;
@@ -35,6 +36,7 @@ export default function EfficiencyReport({ kind }: { kind: "daywise" | "monthwis
   const [month, setMonth] = useState<number>(now.getMonth() + 1);
   const [shift, setShift] = useState<number>(1);
   const [view, setView] = useState<"chart" | "table">("chart");
+  const [isMenuOpen, setIsMenuOpen] = useState(false); // phones and tablets: are the selections shown?
 
   const [data, setData] = useState<TrendResponse | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -117,7 +119,7 @@ export default function EfficiencyReport({ kind }: { kind: "daywise" | "monthwis
   return (
     <div className="w-full space-y-3">
       {/* HEADER & CONTROLS */}
-      <div style={cardStyle} className="border rounded-2xl p-4 space-y-3">
+      <div style={cardStyle} className="border rounded-2xl p-4 flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <TitleIcon style={{ color: colors.accent }} className="h-5 w-5 shrink-0" />
@@ -126,7 +128,13 @@ export default function EfficiencyReport({ kind }: { kind: "daywise" | "monthwis
             </h1>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <FilterMenuButton
+            isOpen={isMenuOpen}
+            onToggle={() => setIsMenuOpen((open) => !open)}
+            summary={data ? `${data.shift_name} · ${data.period_label}` : ""}
+          />
+
+          <div className={`flex flex-wrap items-center gap-2 ${filterMenuClass(isMenuOpen)}`}>
             <div style={boxStyle} className="inline-flex flex-wrap p-1 rounded-xl border">
               {(
                 [
@@ -159,7 +167,7 @@ export default function EfficiencyReport({ kind }: { kind: "daywise" | "monthwis
 
         <div
           style={{ borderColor: colors.border }}
-          className="pt-3 border-t flex flex-wrap items-center justify-between gap-3"
+          className={`pt-3 border-t flex flex-wrap items-center justify-between gap-3 ${filterMenuClass(isMenuOpen)}`}
         >
           <div style={boxStyle} className="inline-flex flex-wrap p-1 rounded-xl border gap-1">
             {shiftList.map((s) =>
@@ -204,7 +212,10 @@ export default function EfficiencyReport({ kind }: { kind: "daywise" | "monthwis
               )}
             <button
               type="button"
-              onClick={load}
+              onClick={() => {
+                setIsMenuOpen(false);
+                load();
+              }}
               disabled={isLoading}
               style={{ fontSize: fonts.xs, backgroundColor: colors.accent }}
               className={btn}

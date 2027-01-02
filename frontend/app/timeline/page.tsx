@@ -23,6 +23,7 @@ import {
 import { useTheme } from "@/context/ThemeContext";
 import { useAuth } from "@/context/AuthContext";
 import { BASE_URL } from "@/ENUM";
+import FilterMenuButton, { filterMenuClass } from "@/components/FilterMenuButton";
 import { formatDuration } from "@/utils/machineFormat";
 
 type MachineState = "Running" | "Idle" | "Stopped" | "Disconnected";
@@ -122,6 +123,10 @@ const formatAxisTick = (ms: number) => {
   };
 };
 
+/** 31 Dec, 06:00 */
+const formatStamp = (ms: number) =>
+  new Date(ms).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+
 const formatFullStamp = (ms: number) => {
   const d = new Date(ms);
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(
@@ -163,6 +168,7 @@ export default function MachineTimelinePage() {
   const [timelines, setTimelines] = useState<MachineTimeline[]>([]);
   const [fullStartMs, setFullStartMs] = useState<number>(() => parseTs(fromDt));
   const [fullEndMs, setFullEndMs] = useState<number>(() => parseTs(toDt));
+  const [isMenuOpen, setIsMenuOpen] = useState(false); // phones and tablets: are the selections shown?
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -608,10 +614,16 @@ export default function MachineTimelinePage() {
           </div>
         </div>
 
+        <FilterMenuButton
+          isOpen={isMenuOpen}
+          onToggle={() => setIsMenuOpen((open) => !open)}
+          summary={`${formatStamp(fullStartMs)} – ${formatStamp(fullEndMs)}`}
+        />
+
         {/* Shifts Tabs */}
         <div
           style={{ backgroundColor: colors.bgPrimary, borderColor: colors.border }}
-          className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl border"
+          className={`inline-flex flex-wrap items-center gap-1 p-1 rounded-xl border ${filterMenuClass(isMenuOpen)}`}
         >
           <span
             style={{ fontSize: fonts.xs, color: colors.textMuted }}
@@ -639,7 +651,7 @@ export default function MachineTimelinePage() {
         </div>
 
         {/* From / To Datetime + Submit + Export */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div className={`flex flex-wrap items-center gap-2 ${filterMenuClass(isMenuOpen)}`}>
           <div className="flex items-center gap-1.5">
             <span style={{ fontSize: fonts.xs, color: colors.textMuted }} className="font-bold">
               From:
@@ -673,7 +685,10 @@ export default function MachineTimelinePage() {
           </div>
 
           <button
-            onClick={() => fetchTimeline()}
+            onClick={() => {
+              setIsMenuOpen(false);
+              fetchTimeline();
+            }}
             disabled={isLoading}
             style={{
               backgroundColor: colors.accent,
@@ -718,7 +733,7 @@ export default function MachineTimelinePage() {
         {sidebarOpen && (
           <aside
             style={{ backgroundColor: colors.bgCard, borderColor: colors.border }}
-            className="w-full lg:w-[225px] shrink-0 border rounded-2xl p-2.5 flex flex-col gap-2.5 max-h-[760px]"
+            className={`w-full lg:w-[225px] shrink-0 border rounded-2xl p-2.5 flex flex-col gap-2.5 max-h-[760px] ${filterMenuClass(isMenuOpen)}`}
           >
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5">
